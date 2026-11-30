@@ -37,6 +37,8 @@ export type ApiCita = CitaDemo & {
   especialidad?: string;
   familiaUserId?: number;
   direccion?: string;
+  fechaPropuesta?: string | null;
+  horaPropuesta?: string | null;
 };
 
 function toAppUser(payload: ApiUserPayload): AppUser {
@@ -156,14 +158,33 @@ export async function createCita(input: {
   });
 }
 
+export async function patchCita(
+  id: string,
+  patch: {
+    estado?: CitaDemo["estado"];
+    fecha?: string;
+    hora?: string;
+    confirmar?: boolean;
+    accion?: "aceptar_propuesta" | "descartar_propuesta";
+  }
+): Promise<ApiCita> {
+  return apiFetch<ApiCita>(`/citas/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      estado: patch.estado,
+      fecha: patch.fecha,
+      hora: patch.hora,
+      confirmar: patch.confirmar ? 1 : 0,
+      accion: patch.accion,
+    }),
+  });
+}
+
 export async function patchCitaEstado(
   id: string,
   estado: CitaDemo["estado"]
 ): Promise<ApiCita> {
-  return apiFetch<ApiCita>(`/citas/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ estado }),
-  });
+  return patchCita(id, { estado });
 }
 
 export type ApiPlan = {

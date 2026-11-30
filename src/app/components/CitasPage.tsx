@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, Plus, ChevronDown, Check } from "lucide-react";
 import { brand, especialidades, profesionalPorEspecialidad, Especialidad, animalCompatibleConEspecialidad } from "../brand";
-import { createCita, fetchCitas, fetchAnimales, fetchPlanes, TerranimaApiError } from "../api/terranima";
+import { createCita, fetchCitas, fetchAnimales, fetchPlanes, patchCita, TerranimaApiError } from "../api/terranima";
 import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { isWpEmbedded } from "../wpConfig";
 
@@ -15,6 +15,8 @@ interface Cita {
   estado: "confirmada" | "pendiente" | "completada" | "cancelada" | "rechazada";
   notas?: string;
   soloProfesional?: boolean;
+  fechaPropuesta?: string | null;
+  horaPropuesta?: string | null;
 }
 
 const citasData: Cita[] = [
@@ -52,6 +54,8 @@ export function CitasPage() {
   const [loading, setLoading] = useState(wpMode);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [horario, setHorario] = useState<{ id: string; fecha: string; hora: string } | null>(null);
   const [animalesFamilia, setAnimalesFamilia] = useState(wpMode ? [] as Array<{ nombre: string; especie: string }> : [
     { nombre: "Luna", especie: "Gato" },
     { nombre: "Rocky", especie: "Perro" },
@@ -83,6 +87,8 @@ export function CitasPage() {
           estado: c.estado,
           notas: c.notas ?? undefined,
           soloProfesional: c.soloProfesional,
+          fechaPropuesta: c.fechaPropuesta,
+          horaPropuesta: c.horaPropuesta,
         })));
       })
       .catch(err => {
@@ -178,6 +184,49 @@ export function CitasPage() {
     }
   };
 
+  const cancelarCita = async (cita: Cita) => {
+    setSavingId(cita.id);
+    setError("");
+    try {
+      if (wpMode) {
+        const updated = await patchCita(cita.id, { estado: "cancelada" });
+        setCitas(prev => prev.map(c => (c.id === cita.id ? { ...c, ...updated } : c)));
+      } else {
+        setCitas(prev => prev.map(c => (c.id === cita.id ? { ...c, estado: "cancelada" } : c)));
+      }
+      setExpandedCita(null);
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo cancelar la cita.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const proponerDia = async (cita: Cita) => {
+    if (!horario || horario.id !== cita.id || !horario.fecha || !horario.hora) return;
+    if (!citaDentroDeHorizonte(horario.fecha, hoy)) {
+      setError("La cita tiene que ser entre hoy y los próximos 30 días.");
+      return;
+    }
+    setSavingId(cita.id);
+    setError("");
+    try {
+      if (wpMode) {
+        const updated = await patchCita(cita.id, { fecha: horario.fecha, hora: horario.hora });
+        setCitas(prev => prev.map(c => (c.id === cita.id ? { ...c, ...updated } : c)));
+      } else {
+        setCitas(prev => prev.map(c => (
+          c.id === cita.id ? { ...c, fechaPropuesta: horario.fecha, horaPropuesta: horario.hora } : c
+        )));
+      }
+      setHorario(null);
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo proponer el día.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <div>
@@ -269,6 +318,7 @@ export function CitasPage() {
                       </div>
                       <p className="text-xs mt-0.5 truncate" style={{ color: brand.carbonMuted }}>
                         {cita.hora} h · {cita.profesional} · {cita.animal}
+                        {cita.estado === "pendiente" ? " · Pendiente de confirmación" : ""}
                       </p>
                     </div>
                     <ChevronDown
@@ -295,6 +345,71 @@ export function CitasPage() {
                         <div className="p-3 rounded" style={{ background: brand.crema }}>
                           <p className="text-xs font-medium mb-1" style={{ color: brand.carbonMuted }}>Notas</p>
                           <p className="text-sm" style={{ color: brand.carbon }}>{cita.notas}</p>
+                        </div>
+                      )}
+                      {cita.fechaPropuesta && cita.horaPropuesta && (
+                        <p className="text-xs px-3 py-2 rounded" style={{ background: brand.mostazaSoft, color: brand.carbon }}>
+                          Has propuesto el {formatFecha(cita.fechaPropuesta)} a las {cita.horaPropuesta}. El día actual se mantiene hasta que el equipo lo acepte.
+                        </p>
+                      )}
+                      {horario?.id === cita.id ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            value={horario.fecha}
+                            min={hoy}
+                            max={maxFecha}
+                            onChange={e => setHorario(h => h ? { ...h, fecha: e.target.value } : h)}
+                            className="px-3 py-2 rounded text-sm outline-none"
+                            style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                          />
+                          <select
+                            value={horario.hora}
+                            onChange={e => setHorario(h => h ? { ...h, hora: e.target.value } : h)}
+                            className="px-3 py-2 rounded text-sm outline-none"
+                            style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                          >
+                            <option value="">Hora…</option>
+                            {horarios.map(h => <option key={h}>{h}</option>)}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={savingId === cita.id}
+                            onClick={() => void proponerDia(cita)}
+                            className="py-2 rounded text-sm font-semibold disabled:opacity-60"
+                            style={{ background: brand.mostaza, color: brand.carbon }}
+                          >
+                            Enviar propuesta
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setHorario(null)}
+                            className="py-2 rounded text-sm"
+                            style={{ color: brand.carbonMuted }}
+                          >
+                            Volver
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={savingId === cita.id}
+                            onClick={() => setHorario({ id: cita.id, fecha: "", hora: "" })}
+                            className="flex-1 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                            style={{ background: brand.crema, color: brand.carbon, border: `1px solid ${brand.borderStrong}` }}
+                          >
+                            Proponer otro día
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingId === cita.id}
+                            onClick={() => void cancelarCita(cita)}
+                            className="flex-1 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                            style={{ background: brand.dangerSoft, color: brand.danger }}
+                          >
+                            Cancelar cita
+                          </button>
                         </div>
                       )}
                     </div>

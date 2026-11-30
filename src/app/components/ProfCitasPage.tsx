@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, Check, X, ChevronDown, MapPin, Plus } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, MapPin, Plus } from "lucide-react";
 import { brand, Especialidad, animalCompatibleConEspecialidad, esCitaSoloProfesional } from "../brand";
 import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { citasDemoIniciales, CitaDemo, familiasDemo } from "../demoData";
@@ -8,6 +8,7 @@ import {
   fetchCitas,
   fetchFamilias,
   fetchPlanes,
+  patchCita,
   patchCitaEstado,
   TerranimaApiError,
   type ApiCita,
@@ -72,6 +73,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
   const [loading, setLoading] = useState(wpMode);
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [horario, setHorario] = useState<{ id: string; fecha: string; hora: string; modo: "cambiar" | "proponer" } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formSent, setFormSent] = useState(false);
   const [sesionesRestantes, setSesionesRestantes] = useState<number | null>(null);
@@ -178,6 +180,68 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
       }
     } catch (err) {
       setError(err instanceof TerranimaApiError ? err.message : "No se pudo actualizar la cita.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const guardarHorario = async (cita: ApiCita) => {
+    if (!horario || horario.id !== cita.id || !horario.fecha || !horario.hora) return;
+    if (!citaDentroDeHorizonte(horario.fecha, hoy)) {
+      setError("La cita tiene que ser entre hoy y los próximos 30 días.");
+      return;
+    }
+    setSavingId(cita.id);
+    setError("");
+    try {
+      if (wpMode) {
+        const updated = await patchCita(
+          cita.id,
+          horario.modo === "proponer"
+            ? { fecha: horario.fecha, hora: horario.hora, confirmar: true }
+            : { fecha: horario.fecha, hora: horario.hora }
+        );
+        setCitas(prev => prev.map(c => (c.id === cita.id ? { ...c, ...updated } : c)));
+      } else {
+        setCitas(prev => prev.map(c => (
+          c.id === cita.id
+            ? {
+                ...c,
+                fecha: horario.fecha,
+                hora: horario.hora,
+                estado: horario.modo === "proponer" ? "confirmada" : c.estado,
+                fechaPropuesta: null,
+                horaPropuesta: null,
+              }
+            : c
+        )));
+      }
+      setHorario(null);
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo cambiar el día.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const resolverPropuesta = async (cita: ApiCita, accion: "aceptar_propuesta" | "descartar_propuesta") => {
+    setSavingId(cita.id);
+    setError("");
+    try {
+      if (wpMode) {
+        const updated = await patchCita(cita.id, { accion });
+        setCitas(prev => prev.map(c => (c.id === cita.id ? { ...c, ...updated } : c)));
+      } else if (accion === "aceptar_propuesta" && cita.fechaPropuesta && cita.horaPropuesta) {
+        setCitas(prev => prev.map(c => (
+          c.id === cita.id
+            ? { ...c, fecha: cita.fechaPropuesta || c.fecha, hora: cita.horaPropuesta || c.hora, estado: "confirmada", fechaPropuesta: null, horaPropuesta: null }
+            : c
+        )));
+      } else {
+        setCitas(prev => prev.map(c => (c.id === cita.id ? { ...c, fechaPropuesta: null, horaPropuesta: null } : c)));
+      }
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo resolver el cambio de día.");
     } finally {
       setSavingId(null);
     }
@@ -368,30 +432,140 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 <p className="text-sm" style={{ color: brand.carbon }}>{cita.notas}</p>
               </div>
             )}
-            {showActions && cita.estado === "pendiente" && cita.profesional !== especialidad && (
+            {showActions && cita.profesional !== especialidad && (
               <p className="text-xs pt-1" style={{ color: brand.carbonMuted }}>
                 La gestiona {cita.profesional}. Puedes consultarla.
               </p>
             )}
-            {showActions && cita.estado === "pendiente" && cita.profesional === especialidad && (
-              <div className="flex gap-2 pt-1">
+            {cita.fechaPropuesta && cita.horaPropuesta && (
+              <div className="p-3 rounded" style={{ background: brand.mostazaSoft }}>
+                <p className="text-xs font-medium" style={{ color: brand.carbon }}>
+                  La familia propone el {formatFecha(cita.fechaPropuesta)} a las {cita.horaPropuesta}. El día actual se mantiene.
+                </p>
+                {showActions && cita.profesional === especialidad && (
+                  <div className="flex gap-2 mt-2">
+                    <button
+                      type="button"
+                      disabled={savingId === cita.id}
+                      onClick={() => void resolverPropuesta(cita, "aceptar_propuesta")}
+                      className="flex-1 py-2 rounded text-sm font-semibold disabled:opacity-60"
+                      style={{ background: brand.mostaza, color: brand.carbon }}
+                    >
+                      Aceptar cambio
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingId === cita.id}
+                      onClick={() => void resolverPropuesta(cita, "descartar_propuesta")}
+                      className="flex-1 py-2 rounded text-sm font-semibold disabled:opacity-60"
+                      style={{ background: brand.cremaCard, color: brand.carbon }}
+                    >
+                      Mantener el día
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {horario?.id === cita.id && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={horario.fecha}
+                  min={hoy}
+                  max={maxFecha}
+                  onChange={e => setHorario(h => h ? { ...h, fecha: e.target.value } : h)}
+                  className="px-3 py-2 rounded text-sm outline-none"
+                  style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                />
+                <select
+                  value={horario.hora}
+                  onChange={e => setHorario(h => h ? { ...h, hora: e.target.value } : h)}
+                  className="px-3 py-2 rounded text-sm outline-none"
+                  style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                >
+                  <option value="">Hora…</option>
+                  {horarios.map(h => <option key={h}>{h}</option>)}
+                </select>
                 <button
                   type="button"
                   disabled={savingId === cita.id}
-                  onClick={() => setEstado(cita.id, "confirmada")}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                  onClick={() => void guardarHorario(cita)}
+                  className="py-2 rounded text-sm font-semibold disabled:opacity-60"
                   style={{ background: brand.mostaza, color: brand.carbon }}
                 >
-                  <Check size={16} /> Aceptar
+                  {horario.modo === "proponer" ? "Confirmar este día" : "Guardar día"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setHorario(null)}
+                  className="py-2 rounded text-sm"
+                  style={{ color: brand.carbonMuted }}
+                >
+                  Volver
+                </button>
+              </div>
+            )}
+            {showActions && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "pendiente" && (
+              <div className="space-y-2 pt-1">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={savingId === cita.id}
+                    onClick={() => setEstado(cita.id, "confirmada")}
+                    className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                    style={{ background: brand.mostaza, color: brand.carbon }}
+                  >
+                    <Check size={16} /> Aceptar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingId === cita.id}
+                    onClick={() => setHorario({ id: cita.id, fecha: "", hora: "", modo: "proponer" })}
+                    className="flex-1 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                    style={{ background: brand.crema, color: brand.carbon, border: `1px solid ${brand.borderStrong}` }}
+                  >
+                    Proponer otro día
+                  </button>
+                </div>
                 <button
                   type="button"
                   disabled={savingId === cita.id}
                   onClick={() => setEstado(cita.id, "rechazada")}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                  className="w-full text-xs font-medium disabled:opacity-60"
+                  style={{ color: brand.danger }}
+                >
+                  No puedo atenderla
+                </button>
+              </div>
+            )}
+            {showActions && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "confirmada" && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingId === cita.id}
+                  onClick={() => setEstado(cita.id, "completada")}
+                  className="flex-1 min-w-[8rem] py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                  style={{ background: brand.mostaza, color: brand.carbon }}
+                >
+                  Completar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingId === cita.id}
+                  onClick={() => setHorario({ id: cita.id, fecha: cita.fecha, hora: cita.hora, modo: "cambiar" })}
+                  className="flex-1 min-w-[8rem] py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+                  style={{ background: brand.crema, color: brand.carbon, border: `1px solid ${brand.borderStrong}` }}
+                >
+                  Cambiar día
+                </button>
+                <button
+                  type="button"
+                  disabled={savingId === cita.id}
+                  onClick={() => setEstado(cita.id, "cancelada")}
+                  className="flex-1 min-w-[8rem] py-2.5 rounded text-sm font-semibold disabled:opacity-60"
                   style={{ background: brand.dangerSoft, color: brand.danger }}
                 >
-                  <X size={16} /> Rechazar
+                  Cancelar
                 </button>
               </div>
             )}
@@ -410,7 +584,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
         </p>
         {veAcompanamiento && (
           <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
-            También ves las citas de las otras profesionales de tus familias. Aceptar y rechazar solo las de educación canina.
+            También ves las citas de las otras profesionales de tus familias. Completar, cancelar y cambiar el día solo en las de educación canina.
           </p>
         )}
       </div>
@@ -481,7 +655,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
               </button>
             </div>
           ) : (
-            agenda.map(c => renderCita(c, false))
+            agenda.map(c => renderCita(c, true))
           )}
           <button
             type="button"
