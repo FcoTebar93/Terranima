@@ -24,7 +24,7 @@ interface Acompanamiento {
   id: string;
   titulo: string;
   subtitulo: string;
-  estado: "activo";
+  estado: "activo" | "agotado" | "caducado";
   tipo: "plan" | "bono";
   /** Plan: progreso temporal; Bono: sesiones usadas/total */
   progresoLabel: string;
@@ -120,7 +120,7 @@ function mapApiPlan(p: ApiPlan): Acompanamiento {
     id: p.id,
     titulo: p.titulo || "Bono de sesiones",
     subtitulo: p.subtitulo || "Sesiones con el equipo",
-    estado: "activo",
+    estado: p.estado === "caducado" || p.estado === "agotado" ? p.estado : "activo",
     tipo: p.tipo === "plan" ? "plan" : "bono",
     progresoLabel: p.progresoLabel || "Sesiones usadas",
     progresoPct: p.progresoPct,
@@ -412,9 +412,12 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
                   </div>
                   <span
                     className="text-xs px-2 py-0.5 rounded font-medium flex-shrink-0"
-                    style={{ background: brand.successSoft, color: brand.success }}
+                    style={{
+                      background: item.estado === "activo" ? brand.successSoft : brand.dangerSoft,
+                      color: item.estado === "activo" ? brand.success : brand.danger,
+                    }}
                   >
-                    Activo
+                    {item.estado === "caducado" ? "Caducado" : item.estado === "agotado" ? "Agotado" : "Activo"}
                   </span>
                 </div>
 

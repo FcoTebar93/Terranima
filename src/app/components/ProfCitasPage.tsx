@@ -12,10 +12,13 @@ import {
   fetchFamilias,
   fetchPlanes,
   patchCita,
+  restantesParaCita,
+  textoCupo,
   patchCitaEstado,
   TerranimaApiError,
   type ApiCita,
   type ApiFamilia,
+  type ApiPlan,
   type DogcafeGrupo,
 } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
@@ -80,7 +83,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
   const [horario, setHorario] = useState<{ id: string; fecha: string; hora: string; modo: "cambiar" | "proponer" } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formSent, setFormSent] = useState(false);
-  const [sesionesRestantes, setSesionesRestantes] = useState<number | null>(null);
+  const [planesFamilia, setPlanesFamilia] = useState<ApiPlan[] | null>(null);
   const [form, setForm] = useState({
     familiaId: focus?.familiaId ?? "",
     animal: focus?.animalNombre ?? "",
@@ -156,17 +159,17 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     if (!wpMode) return;
     const famId = Number(form.familiaId);
     if (!famId) {
-      setSesionesRestantes(null);
+      setPlanesFamilia(null);
       return;
     }
     let cancelled = false;
+    setPlanesFamilia(null);
     fetchPlanes(famId)
       .then(list => {
-        if (cancelled) return;
-        setSesionesRestantes(list[0] ? list[0].sesionesRestantes : 0);
+        if (!cancelled) setPlanesFamilia(list);
       })
       .catch(() => {
-        if (!cancelled) setSesionesRestantes(null);
+        if (!cancelled) setPlanesFamilia([]);
       });
     return () => {
       cancelled = true;
@@ -312,11 +315,12 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
       setError("La cita tiene que ser entre hoy y los próximos 30 días.");
       return;
     }
-    if (sesionesRestantes === 0) {
-      setError("Esta familia no tiene sesiones disponibles en el bono.");
+    const tipoSesion = form.tipo || especialidad;
+    const cupoCrear = wpMode ? (planesFamilia === null ? null : restantesParaCita(planesFamilia, tipoSesion)) : null;
+    if (cupoCrear === 0) {
+      setError(textoCupo(tipoSesion, 0));
       return;
     }
-    const tipoSesion = form.tipo || especialidad;
     const soloProfesional = esCitaSoloProfesional(tipoSesion);
     const animal = esGrupoFamiliar
       ? "Familia"
@@ -335,7 +339,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
           soloProfesional,
         });
         setCitas(prev => [{ ...created, estado: created.estado || "confirmada", soloProfesional }, ...prev]);
-        setSesionesRestantes(n => (n == null ? n : Math.max(0, n - 1)));
+        setPlanesFamilia(await fetchPlanes(Number(fam.id)));
       } else {
         const nueva: ApiCita = {
           id: String(Date.now()),
@@ -828,11 +832,11 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
               Programar cita
             </h3>
             <p className="text-xs mt-0.5" style={{ color: brand.carbonMuted }}>
-              {sesionesRestantes === 0
-                ? "Esta familia no tiene sesiones disponibles."
-                : sesionesRestantes != null
-                  ? `Quedan ${sesionesRestantes} sesión${sesionesRestantes === 1 ? "" : "es"} en el bono de esta familia.`
-                  : `Queda confirmada en la agenda de ${especialidad}`}
+              {!wpMode
+                ? `Queda confirmada en la agenda de ${especialidad}`
+                : planesFamilia === null
+                  ? "Consultando las sesiones de esta familia…"
+                  : textoCupo(form.tipo || especialidad, restantesParaCita(planesFamilia, form.tipo || especialidad))}
             </p>
           </div>
           {formSent ? (
@@ -972,7 +976,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || familias.length === 0 || sesionesRestantes === 0}
+                  disabled={submitting || familias.length === 0 || (wpMode && planesFamilia !== null && restantesParaCita(planesFamilia, form.tipo || especialidad) === 0)}
                   className="px-5 py-2 rounded text-sm font-semibold disabled:opacity-60"
                   style={{ background: brand.mostaza, color: brand.carbon }}
                 >

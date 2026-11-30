@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, Plus, ChevronDown, Check } from "lucide-react";
 import { brand, especialidades, profesionalPorEspecialidad, Especialidad, animalCompatibleConEspecialidad } from "../brand";
-import { createCita, fetchCitas, fetchAnimales, fetchPlanes, patchCita, TerranimaApiError } from "../api/terranima";
+import { createCita, fetchCitas, fetchAnimales, fetchPlanes, patchCita, restantesParaCita, textoCupo, TerranimaApiError, type ApiPlan } from "../api/terranima";
 import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { isWpEmbedded } from "../wpConfig";
 
@@ -62,7 +62,11 @@ export function CitasPage() {
     { nombre: "Rocky", especie: "Perro" },
   ]);
   const [sesionesRestantes, setSesionesRestantes] = useState<number | null>(wpMode ? null : 6);
+  const [planes, setPlanes] = useState<ApiPlan[] | null>(wpMode ? null : []);
 
+  const cupo = !wpMode
+    ? (!form.tipo || form.tipo === "Psicología" ? null : sesionesRestantes)
+    : (planes === null || !form.tipo ? null : restantesParaCita(planes, form.tipo));
   const hoy = fechaLocalIso();
   const maxFecha = sumarDiasIso(hoy, 30);
   const proximas = citas
@@ -114,11 +118,10 @@ export function CitasPage() {
     fetchPlanes()
       .then(list => {
         if (cancelled) return;
-        const bono = list[0];
-        setSesionesRestantes(bono ? bono.sesionesRestantes : 0);
+        setPlanes(list);
       })
       .catch(() => {
-        if (!cancelled) setSesionesRestantes(null);
+        if (!cancelled) setPlanes([]);
       });
     return () => {
       cancelled = true;
@@ -132,8 +135,8 @@ export function CitasPage() {
       setError("La cita tiene que ser entre hoy y los próximos 30 días.");
       return;
     }
-    if (sesionesRestantes === 0) {
-      setError("No te quedan sesiones en el bono.");
+    if (cupo === 0) {
+      setError(textoCupo(form.tipo, 0));
       return;
     }
     setSubmitting(true);
@@ -158,7 +161,7 @@ export function CitasPage() {
           notas: created.notas ?? undefined,
           soloProfesional: created.soloProfesional,
         }, ...prev]);
-        setSesionesRestantes(n => (n == null ? n : Math.max(0, n - 1)));
+        setPlanes(await fetchPlanes());
       } else {
         const profesional = profesionalPorEspecialidad[form.tipo];
         const nueva: Cita = {
@@ -444,11 +447,11 @@ export function CitasPage() {
               Solicitar nueva cita
             </h3>
             <p className="text-xs mt-0.5" style={{ color: brand.carbonMuted }}>
-              {sesionesRestantes === 0
-                ? "No te quedan sesiones en el bono. Contacta con el equipo para ampliarlo."
-                : sesionesRestantes != null
-                  ? `Te quedan ${sesionesRestantes} sesión${sesionesRestantes === 1 ? "" : "es"} en el bono.`
-                  : "Cuéntanos qué necesitáis y el equipo te responderá"}
+              {planes === null && form.tipo
+                ? "Consultando las sesiones…"
+                : !form.tipo
+                  ? "Cuéntanos qué necesitáis y el equipo te responderá"
+                  : textoCupo(form.tipo, cupo)}
             </p>
           </div>
           {formSent ? (
@@ -560,7 +563,7 @@ export function CitasPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || sesionesRestantes === 0}
+                  disabled={submitting || cupo === 0}
                   className="px-5 py-2 rounded text-sm font-semibold transition-all disabled:opacity-60"
                   style={{ background: brand.mostaza, color: brand.carbon }}
                   onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = brand.mostazaHover}

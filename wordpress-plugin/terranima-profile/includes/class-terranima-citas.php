@@ -216,14 +216,11 @@ final class Terranima_Citas
             return new WP_Error('terranima_cita_familia', __('La familia indicada no es válida.', 'terranima-profile'), array('status' => 400));
         }
 
-        $plan_id = Terranima_Planes::ensure_for_familia($familia_id);
-        if (is_wp_error($plan_id)) {
-            return $plan_id;
-        }
-        if (Terranima_Planes::remaining($familia_id) <= 0) {
+        $servicio = Terranima_Planes::servicio_de_cita($tipo, $especialidad);
+        if ($servicio !== '' && Terranima_Planes::plan_para_consumir($familia_id, $servicio) <= 0) {
             return new WP_Error(
                 'terranima_plan_agotado',
-                __('No quedan sesiones en el plan. Contacta con el equipo para ampliar el bono.', 'terranima-profile'),
+                Terranima_Planes::mensaje_sin_cupo($servicio),
                 array('status' => 409)
             );
         }
@@ -260,7 +257,7 @@ final class Terranima_Citas
             update_post_meta($post_id, self::META_PROFESIONAL_USER, $prof_id);
         }
 
-        $cupo = Terranima_Planes::consume($familia_id, (int) $post_id);
+        $cupo = $servicio === '' ? 0 : Terranima_Planes::consume($familia_id, (int) $post_id, $tipo, $especialidad);
         if (is_wp_error($cupo)) {
             wp_delete_post((int) $post_id, true);
             return $cupo;

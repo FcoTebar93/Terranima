@@ -1030,11 +1030,6 @@ final class Terranima_REST
             $familia_id = (int) $user->ID;
         }
 
-        $plan_id = Terranima_Planes::ensure_for_familia($familia_id);
-        if (is_wp_error($plan_id)) {
-            return $plan_id;
-        }
-
         return rest_ensure_response(Terranima_Planes::query_for_familia($familia_id));
     }
 

@@ -231,6 +231,7 @@ final class Terranima_CPTs
                 'fecha_fin',
                 'sesiones_total',
                 'sesiones_usadas',
+                'servicio',
             ),
         );
     }

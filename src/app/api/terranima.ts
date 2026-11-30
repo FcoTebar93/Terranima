@@ -221,6 +221,7 @@ export type ApiPlan = {
   titulo: string;
   subtitulo: string;
   tipo: "plan" | "bono";
+  servicio?: string;
   estado: string;
   familiaUserId?: number;
   fechaInicio?: string;
@@ -232,6 +233,44 @@ export type ApiPlan = {
   progresoLabel: string;
   detalle: string;
 };
+
+/** null = esta cita no descuenta cupo (psicología individual). */
+export function restantesParaCita(planes: ApiPlan[], tipo: string): number | null {
+  if (tipo === "Psicología") return null;
+  const servicio = tipo === "Grupo de desarrollo"
+    ? "bono_desarrollo"
+    : tipo === "Nutrición"
+      ? "nutricion"
+      : tipo === "Educación canina"
+        ? "educacion"
+        : tipo === "Dog café"
+          ? "terapia_grupal"
+          : "";
+  if (!servicio) return 0;
+  const vigente = (p: ApiPlan) => p.estado !== "inactivo" && p.estado !== "caducado";
+  if (servicio === "nutricion") {
+    const plan = planes.find(p => p.servicio === "nutricion" && vigente(p) && p.sesionesRestantes > 0);
+    if (plan) return plan.sesionesRestantes;
+    const bono = planes.find(p => p.servicio === "bono_nutricion" && vigente(p));
+    return bono ? bono.sesionesRestantes : 0;
+  }
+  const item = planes.find(p => p.servicio === servicio && vigente(p));
+  return item ? item.sesionesRestantes : 0;
+}
+
+export function textoCupo(tipo: string, restantes: number | null): string {
+  if (restantes === null) return "Esta cita no descuenta sesiones del plan.";
+  const nombre = tipo === "Grupo de desarrollo"
+    ? "del bono de grupos de desarrollo"
+    : tipo === "Nutrición"
+      ? "de nutrición"
+      : tipo === "Dog café"
+        ? "de terapia de grupo"
+        : "de educación canina";
+  if (restantes <= 0) return `No quedan sesiones ${nombre}. Se activan en la ficha de la familia.`;
+  const unidad = restantes === 1 ? "sesión" : "sesiones";
+  return `Quedan ${restantes} ${unidad} ${nombre}.`;
+}
 
 export async function fetchPlanes(familiaUserId?: number): Promise<ApiPlan[]> {
   const qs = familiaUserId ? `?familia_user_id=${familiaUserId}` : "";

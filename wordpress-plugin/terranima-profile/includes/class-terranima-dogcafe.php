@@ -13,6 +13,7 @@ final class Terranima_Dogcafe
 {
     public const OPTION = 'terranima_dogcafe_grupos';
     public const META_GRUPO = 'terranima_dogcafe_grupo';
+    public const META_DESDE = 'terranima_dogcafe_desde';
 
     /**
      * @return array<int, string>
@@ -139,11 +140,16 @@ final class Terranima_Dogcafe
         if ($familia_id <= 0) {
             return;
         }
+        $actual = self::grupo_id_de_familia($familia_id);
         if ($grupo_id === '' || !self::grupo($grupo_id)) {
             delete_user_meta($familia_id, self::META_GRUPO);
             return;
         }
+        if ($actual === $grupo_id) {
+            return;
+        }
         update_user_meta($familia_id, self::META_GRUPO, $grupo_id);
+        update_user_meta($familia_id, self::META_DESDE, current_time('Y-m-d'));
     }
 
     /**
@@ -334,6 +340,9 @@ final class Terranima_Dogcafe
         if (!$user) {
             return array();
         }
+        if (class_exists('Terranima_Planes')) {
+            Terranima_Planes::consumir_dogcafe($familia_id);
+        }
         $familia_nombre = (string) get_user_meta($familia_id, Terranima_Roles::META_NOMBRE_FAMILIA, true);
         if ($familia_nombre === '') {
             $familia_nombre = Terranima_Auth::get_display_name($user);
@@ -362,6 +371,9 @@ final class Terranima_Dogcafe
     {
         $nombres = array();
         foreach (self::familia_ids_del_grupo($grupo['id']) as $familia_id) {
+            if (class_exists('Terranima_Planes')) {
+                Terranima_Planes::consumir_dogcafe((int) $familia_id);
+            }
             $nombre = (string) get_user_meta($familia_id, Terranima_Roles::META_NOMBRE_FAMILIA, true);
             if ($nombre === '') {
                 $user = get_userdata($familia_id);

@@ -134,10 +134,16 @@ JS;
         $direccion = (string) get_user_meta($user->ID, Terranima_Roles::META_DIRECCION, true);
         $activo_meta = get_user_meta($user->ID, Terranima_Roles::META_ACTIVO, true);
         $activo = !($activo_meta !== '' && $activo_meta !== false && (int) $activo_meta === 0);
-        $sesiones = (int) get_user_meta($user->ID, Terranima_Roles::META_SESIONES_CONTRATADAS, true);
-        if ($sesiones <= 0) {
-            $sesiones = class_exists('Terranima_Planes') ? Terranima_Planes::DEFAULT_SESIONES : 8;
-        }
+        $servicios = class_exists('Terranima_Planes')
+            ? Terranima_Planes::config_de_familia((int) $user->ID)
+            : array(
+                'plan' => false,
+                'educacion' => 8,
+                'bono_nutricion' => 4,
+                'bono_nutricion_on' => false,
+                'bono_desarrollo' => 6,
+                'bono_desarrollo_on' => false,
+            );
         $is_admin = in_array('administrator', (array) $user->roles, true);
         $asignados = array('educador' => 0, 'nutricionista' => 0, 'psicologa' => 0);
         if (class_exists('Terranima_Asignaciones') && $status === 'familia') {
@@ -273,10 +279,51 @@ JS;
                 </td>
             </tr>
             <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
-                <th><label for="terranima_sesiones_contratadas"><?php esc_html_e('Sesiones del bono', 'terranima-profile'); ?></label></th>
+                <th><?php esc_html_e('Plan de Acompañamiento', 'terranima-profile'); ?></th>
                 <td>
-                    <input type="number" class="small-text" min="1" max="500" name="terranima_sesiones_contratadas" id="terranima_sesiones_contratadas" value="<?php echo esc_attr((string) $sesiones); ?>" />
-                    <p class="description"><?php esc_html_e('Por defecto 8. Cuando el alta deje elegir el pack, este número saldrá de ahí.', 'terranima-profile'); ?></p>
+                    <label>
+                        <input type="checkbox" name="terranima_plan_acompanamiento" value="1" <?php checked(!empty($servicios['plan'])); ?> />
+                        <?php esc_html_e('Activar el plan', 'terranima-profile'); ?>
+                    </label>
+                    <p class="description"><?php esc_html_e('Dura 12 meses desde el inicio. Nutrición queda en 4 sesiones y la terapia de grupo en 12. Dog Café descuenta de esas 12.', 'terranima-profile'); ?></p>
+                    <p>
+                        <label for="terranima_plan_educacion"><?php esc_html_e('Educación canina', 'terranima-profile'); ?></label>
+                        <select name="terranima_plan_educacion" id="terranima_plan_educacion">
+                            <?php foreach (array(8, 10, 12, 15) as $pack) : ?>
+                                <option value="<?php echo esc_attr((string) $pack); ?>" <?php selected((int) $servicios['educacion'], $pack); ?>>
+                                    <?php echo esc_html(sprintf('%d sesiones', $pack)); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </p>
+                </td>
+            </tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
+                <th><?php esc_html_e('Bono de nutrición', 'terranima-profile'); ?></th>
+                <td>
+                    <label>
+                        <input type="checkbox" name="terranima_bono_nutricion" value="1" <?php checked(!empty($servicios['bono_nutricion_on'])); ?> />
+                        <?php esc_html_e('Activar bono suelto', 'terranima-profile'); ?>
+                    </label>
+                    <p>
+                        <input type="number" class="small-text" min="1" max="500" name="terranima_bono_nutricion_sesiones" value="<?php echo esc_attr((string) $servicios['bono_nutricion']); ?>" />
+                        <?php esc_html_e('sesiones', 'terranima-profile'); ?>
+                    </p>
+                    <p class="description"><?php esc_html_e('Se usa cuando el plan no tiene sesiones de nutrición, o si la familia no tiene plan.', 'terranima-profile'); ?></p>
+                </td>
+            </tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
+                <th><?php esc_html_e('Bono de grupos de desarrollo', 'terranima-profile'); ?></th>
+                <td>
+                    <label>
+                        <input type="checkbox" name="terranima_bono_desarrollo" value="1" <?php checked(!empty($servicios['bono_desarrollo_on'])); ?> />
+                        <?php esc_html_e('Activar bono suelto', 'terranima-profile'); ?>
+                    </label>
+                    <p>
+                        <input type="number" class="small-text" min="1" max="500" name="terranima_bono_desarrollo_sesiones" value="<?php echo esc_attr((string) $servicios['bono_desarrollo']); ?>" />
+                        <?php esc_html_e('sesiones', 'terranima-profile'); ?>
+                    </p>
+                    <p class="description"><?php esc_html_e('Solo lo descuentan las citas de Grupo de desarrollo. No es el Dog Café.', 'terranima-profile'); ?></p>
                 </td>
             </tr>
             <tr>
@@ -361,18 +408,23 @@ JS;
         update_user_meta($user_id, Terranima_Roles::META_DIRECCION, isset($_POST['terranima_direccion']) ? sanitize_text_field(wp_unslash($_POST['terranima_direccion'])) : '');
         update_user_meta($user_id, Terranima_Roles::META_ACTIVO, !empty($_POST['terranima_activo']) ? '1' : '0');
 
-        $sesiones = isset($_POST['terranima_sesiones_contratadas']) ? (int) wp_unslash($_POST['terranima_sesiones_contratadas']) : 0;
-        if ($sesiones <= 0) {
-            $sesiones = Terranima_Planes::DEFAULT_SESIONES;
-        }
-        update_user_meta($user_id, Terranima_Roles::META_SESIONES_CONTRATADAS, $sesiones);
-        if ($status === 'familia' && class_exists('Terranima_Planes')) {
-            $plan_id = Terranima_Planes::ensure_for_familia($user_id, $sesiones);
-            if (!is_wp_error($plan_id) && $plan_id) {
-                update_post_meta((int) $plan_id, Terranima_Planes::META_SESIONES_TOTAL, $sesiones);
-                $usadas = (int) get_post_meta((int) $plan_id, Terranima_Planes::META_SESIONES_USADAS, true);
-                update_post_meta((int) $plan_id, Terranima_Planes::META_ESTADO, $usadas >= $sesiones ? Terranima_Planes::ESTADO_AGOTADO : Terranima_Planes::ESTADO_ACTIVO);
-            }
+        if (class_exists('Terranima_Planes')) {
+            $plan_on = $status === 'familia' && !empty($_POST['terranima_plan_acompanamiento']);
+            $bono_nutri = ($status === 'familia' && !empty($_POST['terranima_bono_nutricion']))
+                ? (int) wp_unslash($_POST['terranima_bono_nutricion_sesiones'])
+                : 0;
+            $bono_desarrollo = ($status === 'familia' && !empty($_POST['terranima_bono_desarrollo']))
+                ? (int) wp_unslash($_POST['terranima_bono_desarrollo_sesiones'])
+                : 0;
+            Terranima_Planes::sync_for_familia(
+                $user_id,
+                array(
+                    'plan'            => $plan_on,
+                    'educacion'       => isset($_POST['terranima_plan_educacion']) ? (int) wp_unslash($_POST['terranima_plan_educacion']) : Terranima_Planes::DEFAULT_SESIONES,
+                    'bono_nutricion'  => $bono_nutri,
+                    'bono_desarrollo' => $bono_desarrollo,
+                )
+            );
         }
 
         if ($status === 'familia' && class_exists('Terranima_Asignaciones')) {
@@ -430,9 +482,6 @@ JS;
             update_user_meta($user->ID, Terranima_Roles::META_TIPO, Terranima_Roles::TIPO_FAMILIA);
             delete_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD);
             self::ensure_wordpress_base_role($user);
-            if (class_exists('Terranima_Planes')) {
-                Terranima_Planes::ensure_for_familia((int) $user->ID);
-            }
             if (class_exists('Terranima_Asignaciones')) {
                 Terranima_Asignaciones::ensure_for_familia((int) $user->ID, true);
             }
