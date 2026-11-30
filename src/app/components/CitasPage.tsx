@@ -15,6 +15,7 @@ interface Cita {
   estado: "confirmada" | "pendiente" | "completada" | "cancelada" | "rechazada";
   notas?: string;
   soloProfesional?: boolean;
+  fija?: boolean;
   fechaPropuesta?: string | null;
   horaPropuesta?: string | null;
 }
@@ -87,6 +88,7 @@ export function CitasPage() {
           estado: c.estado,
           notas: c.notas ?? undefined,
           soloProfesional: c.soloProfesional,
+          fija: c.fija,
           fechaPropuesta: c.fechaPropuesta,
           horaPropuesta: c.horaPropuesta,
         })));
@@ -337,7 +339,7 @@ export function CitasPage() {
                           </p>
                         </div>
                         <div>
-                          <p className="text-xs" style={{ color: brand.carbonMuted }}>Animal</p>
+                          <p className="text-xs" style={{ color: brand.carbonMuted }}>{cita.fija ? "Grupo" : "Animal"}</p>
                           <p className="text-sm font-medium mt-0.5" style={{ color: brand.carbon }}>{cita.animal}</p>
                         </div>
                       </div>
@@ -390,6 +392,10 @@ export function CitasPage() {
                             Volver
                           </button>
                         </div>
+                      ) : cita.fija ? (
+                        <p className="text-xs" style={{ color: brand.carbonMuted }}>
+                          Esta sesión de Dog Café tiene el día fijado por el grupo. No se puede cambiar ni cancelar desde aquí.
+                        </p>
                       ) : (
                         <div className="flex gap-2">
                           <button

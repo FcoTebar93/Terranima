@@ -134,6 +134,35 @@ export async function fetchCitas(): Promise<ApiCita[]> {
   return apiFetch<ApiCita[]>("/citas");
 }
 
+export type DogcafeGrupo = {
+  id: string;
+  nombre: string;
+  ordinal: number;
+  weekday: number;
+  hora: string;
+  etiqueta: string;
+};
+
+export async function fetchDogcafeGrupos(): Promise<DogcafeGrupo[]> {
+  return apiFetch<DogcafeGrupo[]>("/dogcafe/grupos");
+}
+
+export async function createDogcafeGrupo(input: {
+  nombre: string;
+  ordinal: number;
+  weekday: number;
+  hora: string;
+}): Promise<DogcafeGrupo> {
+  return apiFetch<DogcafeGrupo>("/dogcafe/grupos", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteDogcafeGrupo(id: string): Promise<void> {
+  await apiFetch<{ success: boolean }>(`/dogcafe/grupos/${id}`, { method: "DELETE" });
+}
+
 export async function createCita(input: {
   fecha: string;
   hora: string;

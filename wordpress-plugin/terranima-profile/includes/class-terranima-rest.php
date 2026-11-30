@@ -75,6 +75,33 @@ final class Terranima_REST
 
         register_rest_route(
             self::NAMESPACE,
+            '/dogcafe/grupos',
+            array(
+                array(
+                    'methods'             => WP_REST_Server::READABLE,
+                    'callback'            => array(__CLASS__, 'get_dogcafe_grupos'),
+                    'permission_callback' => array(__CLASS__, 'permission_psicologa'),
+                ),
+                array(
+                    'methods'             => WP_REST_Server::CREATABLE,
+                    'callback'            => array(__CLASS__, 'post_dogcafe_grupo'),
+                    'permission_callback' => array(__CLASS__, 'permission_psicologa'),
+                ),
+            )
+        );
+
+        register_rest_route(
+            self::NAMESPACE,
+            '/dogcafe/grupos/(?P<id>[a-z0-9]+)',
+            array(
+                'methods'             => WP_REST_Server::DELETABLE,
+                'callback'            => array(__CLASS__, 'delete_dogcafe_grupo'),
+                'permission_callback' => array(__CLASS__, 'permission_psicologa'),
+            )
+        );
+
+        register_rest_route(
+            self::NAMESPACE,
             '/citas/(?P<id>\d+)',
             array(
                 'methods'             => WP_REST_Server::EDITABLE,
@@ -358,6 +385,27 @@ final class Terranima_REST
     }
 
     /**
+     * Solo la psicóloga define los grupos de Dog Café.
+     *
+     * @return bool|WP_Error
+     */
+    public static function permission_psicologa()
+    {
+        $logged = self::permission_access();
+        if (is_wp_error($logged)) {
+            return $logged;
+        }
+
+        $user = wp_get_current_user();
+        $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
+        if (Terranima_Auth::get_tipo($user) !== Terranima_Roles::TIPO_PROFESIONAL || $esp !== 'psicologia') {
+            return new WP_Error('terranima_forbidden', __('Solo Psicología gestiona los grupos de Dog Café.', 'terranima-profile'), array('status' => 403));
+        }
+
+        return true;
+    }
+
+    /**
      * Solo familias (tipo 1) pueden solicitar citas.
      *
      * @return bool|WP_Error
@@ -483,7 +531,51 @@ final class Terranima_REST
             $args['familia_user_id'] = (int) $user->ID;
         }
 
-        return rest_ensure_response(Terranima_Citas::query($args));
+        $citas = Terranima_Citas::query($args);
+        if (class_exists('Terranima_Dogcafe')) {
+            $citas = array_merge($citas, Terranima_Dogcafe::citas_para_usuario($user));
+        }
+        return rest_ensure_response($citas);
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function get_dogcafe_grupos(WP_REST_Request $request)
+    {
+        unset($request);
+        return rest_ensure_response(Terranima_Dogcafe::grupos());
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function post_dogcafe_grupo(WP_REST_Request $request)
+    {
+        $grupo = Terranima_Dogcafe::guardar(
+            array(
+                'nombre'  => $request->get_param('nombre'),
+                'ordinal' => $request->get_param('ordinal'),
+                'weekday' => $request->get_param('weekday'),
+                'hora'    => $request->get_param('hora'),
+            )
+        );
+        if (is_wp_error($grupo)) {
+            return $grupo;
+        }
+        return rest_ensure_response($grupo);
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function delete_dogcafe_grupo(WP_REST_Request $request)
+    {
+        $done = Terranima_Dogcafe::borrar((string) $request->get_param('id'));
+        if (is_wp_error($done)) {
+            return $done;
+        }
+        return rest_ensure_response(array('success' => true));
     }
 
     /**
@@ -515,7 +607,7 @@ final class Terranima_REST
             $esp = (string) get_user_meta(get_current_user_id(), Terranima_Roles::META_ESPECIALIDAD, true);
             $label = Terranima_Citas::especialidad_label($esp);
             $tipo_cita = $request->get_param('tipo') ?: $label;
-            $tipos_solo = array('Grupo de desarrollo', 'Dog café');
+            $tipos_solo = array('Grupo de desarrollo');
             $solo = in_array($tipo_cita, $tipos_solo, true)
                 || (bool) $request->get_param('solo_profesional')
                 || (bool) $request->get_param('soloProfesional');

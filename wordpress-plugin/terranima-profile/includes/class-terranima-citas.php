@@ -190,6 +190,14 @@ final class Terranima_Citas
         $estado = isset($data['estado']) ? sanitize_text_field($data['estado']) : 'pendiente';
         $solo = !empty($data['soloProfesional']) || !empty($data['solo_profesional']);
 
+        if (function_exists('remove_accents') && strtolower(remove_accents($tipo)) === 'dog cafe') {
+            return new WP_Error(
+                'terranima_dogcafe_fija',
+                __('Dog Café se agenda con el calendario del grupo, no como una cita suelta.', 'terranima-profile'),
+                array('status' => 400)
+            );
+        }
+
         if ($fecha === '' || $hora === '' || $especialidad === '') {
             return new WP_Error('terranima_cita_invalid', __('Faltan fecha, hora o especialidad.', 'terranima-profile'), array('status' => 400));
         }

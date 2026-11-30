@@ -5,7 +5,10 @@ import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { citasDemoIniciales, CitaDemo, familiasDemo } from "../demoData";
 import {
   createCita,
+  createDogcafeGrupo,
+  deleteDogcafeGrupo,
   fetchCitas,
+  fetchDogcafeGrupos,
   fetchFamilias,
   fetchPlanes,
   patchCita,
@@ -13,6 +16,7 @@ import {
   TerranimaApiError,
   type ApiCita,
   type ApiFamilia,
+  type DogcafeGrupo,
 } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
 import type { ProfFocus } from "../profNav";
@@ -85,6 +89,10 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     hora: "",
     notas: "",
   });
+  const esPsicologa = especialidad === "Psicología";
+  const [grupos, setGrupos] = useState<DogcafeGrupo[]>([]);
+  const [grupoForm, setGrupoForm] = useState({ nombre: "", ordinal: "1", weekday: "4", hora: "18:00" });
+  const [guardandoGrupo, setGuardandoGrupo] = useState(false);
 
   const hoy = wpMode ? fechaLocalIso() : "2026-07-27";
   const maxFecha = sumarDiasIso(hoy, 30);
@@ -117,6 +125,21 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
       cancelled = true;
     };
   }, [wpMode, especialidad]);
+
+  useEffect(() => {
+    if (!wpMode || !esPsicologa) return;
+    let cancelled = false;
+    fetchDogcafeGrupos()
+      .then(list => {
+        if (!cancelled) setGrupos(list);
+      })
+      .catch(err => {
+        if (!cancelled) setError(err instanceof TerranimaApiError ? err.message : "No se pudieron cargar los grupos de Dog Café.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wpMode, esPsicologa]);
 
   useEffect(() => {
     if (focus?.openCreate) setTab("nueva");
@@ -442,7 +465,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 <p className="text-xs font-medium" style={{ color: brand.carbon }}>
                   La familia propone el {formatFecha(cita.fechaPropuesta)} a las {cita.horaPropuesta}. El día actual se mantiene.
                 </p>
-                {showActions && cita.profesional === especialidad && (
+                {showActions && !cita.fija && cita.profesional === especialidad && (
                   <div className="flex gap-2 mt-2">
                     <button
                       type="button"
@@ -505,7 +528,12 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 </button>
               </div>
             )}
-            {showActions && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "pendiente" && (
+            {cita.fija && cita.profesional === especialidad && (
+              <p className="text-xs pt-1" style={{ color: brand.carbonMuted }}>
+                Fecha fija del grupo. No se cambia ni se cancela desde aquí.
+              </p>
+            )}
+            {showActions && !cita.fija && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "pendiente" && (
               <div className="space-y-2 pt-1">
                 <div className="flex gap-2">
                   <button
@@ -538,7 +566,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 </button>
               </div>
             )}
-            {showActions && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "confirmada" && (
+            {showActions && !cita.fija && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "confirmada" && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
@@ -575,6 +603,49 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     );
   };
 
+  const guardarGrupo = async () => {
+    const nombre = grupoForm.nombre.trim();
+    if (!nombre) return;
+    setGuardandoGrupo(true);
+    setError("");
+    try {
+      const creado = await createDogcafeGrupo({
+        nombre,
+        ordinal: Number(grupoForm.ordinal),
+        weekday: Number(grupoForm.weekday),
+        hora: grupoForm.hora,
+      });
+      setGrupos(prev => [...prev, creado]);
+      setGrupoForm(f => ({ ...f, nombre: "" }));
+      if (wpMode) setCitas(await fetchCitas());
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo guardar el grupo.");
+    } finally {
+      setGuardandoGrupo(false);
+    }
+  };
+
+  const quitarGrupo = async (id: string) => {
+    setGuardandoGrupo(true);
+    setError("");
+    try {
+      await deleteDogcafeGrupo(id);
+      setGrupos(prev => prev.filter(g => g.id !== id));
+      if (wpMode) setCitas(await fetchCitas());
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo quitar el grupo.");
+    } finally {
+      setGuardandoGrupo(false);
+    }
+  };
+
+  const horasGrupo = ["10:00", "11:00", "17:00", "18:00", "19:00", "20:00"];
+  const campoGrupo = {
+    background: brand.crema,
+    border: `1px solid ${brand.borderStrong}`,
+    color: brand.carbon,
+  };
+
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <div>
@@ -588,6 +659,90 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
           </p>
         )}
       </div>
+
+      {esPsicologa && (
+        <section className="rounded-xl p-4 space-y-3" style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}>
+          <div>
+            <h2 className="font-display text-lg font-semibold" style={{ color: brand.ciruela }}>Dog Café</h2>
+            <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
+              Cada grupo se reúne un día fijo al mes. La familia no lo pide: se le asigna el grupo desde su ficha, cuando el equipo ya la conoce.
+            </p>
+          </div>
+          {grupos.length === 0 ? (
+            <p className="text-sm" style={{ color: brand.carbonMuted }}>Todavía no hay grupos.</p>
+          ) : (
+            <ul className="space-y-2">
+              {grupos.map(g => (
+                <li key={g.id} className="flex items-center justify-between gap-3 text-sm">
+                  <span style={{ color: brand.carbon }}>
+                    <strong>{g.nombre}</strong> · {g.etiqueta}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={guardandoGrupo}
+                    onClick={() => void quitarGrupo(g.id)}
+                    className="text-xs font-medium disabled:opacity-60"
+                    style={{ color: brand.danger }}
+                  >
+                    Quitar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              value={grupoForm.nombre}
+              onChange={e => setGrupoForm(f => ({ ...f, nombre: e.target.value }))}
+              placeholder="Nombre del grupo"
+              className="px-3 py-2 rounded text-sm outline-none"
+              style={campoGrupo}
+            />
+            <select
+              value={grupoForm.ordinal}
+              onChange={e => setGrupoForm(f => ({ ...f, ordinal: e.target.value }))}
+              className="px-3 py-2 rounded text-sm outline-none"
+              style={campoGrupo}
+            >
+              <option value="1">Primer</option>
+              <option value="2">Segundo</option>
+              <option value="3">Tercer</option>
+              <option value="4">Cuarto</option>
+            </select>
+            <select
+              value={grupoForm.weekday}
+              onChange={e => setGrupoForm(f => ({ ...f, weekday: e.target.value }))}
+              className="px-3 py-2 rounded text-sm outline-none"
+              style={campoGrupo}
+            >
+              <option value="1">lunes</option>
+              <option value="2">martes</option>
+              <option value="3">miércoles</option>
+              <option value="4">jueves</option>
+              <option value="5">viernes</option>
+              <option value="6">sábado</option>
+              <option value="7">domingo</option>
+            </select>
+            <select
+              value={grupoForm.hora}
+              onChange={e => setGrupoForm(f => ({ ...f, hora: e.target.value }))}
+              className="px-3 py-2 rounded text-sm outline-none"
+              style={campoGrupo}
+            >
+              {horasGrupo.map(h => <option key={h} value={h}>{h}</option>)}
+            </select>
+            <button
+              type="button"
+              disabled={guardandoGrupo || grupoForm.nombre.trim() === ""}
+              onClick={() => void guardarGrupo()}
+              className="sm:col-span-2 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+              style={{ background: brand.mostaza, color: brand.carbon }}
+            >
+              Guardar grupo
+            </button>
+          </div>
+        </section>
+      )}
 
       {error && (
         <p className="text-sm px-3 py-2 rounded" style={{ background: brand.dangerSoft, color: brand.danger }}>

@@ -157,6 +157,8 @@ JS;
         $educadores = self::ensure_option_includes($educadores, (int) $asignados['educador']);
         $nutricionistas = self::ensure_option_includes($nutricionistas, (int) $asignados['nutricionista']);
         $psicologas = self::ensure_option_includes($psicologas, (int) $asignados['psicologa']);
+        $dogcafe_grupos = class_exists('Terranima_Dogcafe') ? Terranima_Dogcafe::grupos() : array();
+        $dogcafe_grupo = class_exists('Terranima_Dogcafe') ? Terranima_Dogcafe::grupo_id_de_familia((int) $user->ID) : '';
         $familia_display = ($status === 'familia') ? '' : 'display:none;';
         ?>
         <h2><?php esc_html_e('Terranima', 'terranima-profile'); ?></h2>
@@ -254,6 +256,20 @@ JS;
                     <?php else : ?>
                         <p class="description"><?php esc_html_e('Elige la psicóloga de esta familia. Si dejas Auto y aún no hay una, se asigna una al azar al guardar. Las citas individuales de psicología van con ella.', 'terranima-profile'); ?></p>
                     <?php endif; ?>
+                </td>
+            </tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
+                <th><label for="terranima_dogcafe_grupo"><?php esc_html_e('Grupo de Dog Café', 'terranima-profile'); ?></label></th>
+                <td>
+                    <select name="terranima_dogcafe_grupo" id="terranima_dogcafe_grupo">
+                        <option value=""><?php esc_html_e('— Sin grupo —', 'terranima-profile'); ?></option>
+                        <?php foreach ($dogcafe_grupos as $grupo) : ?>
+                            <option value="<?php echo esc_attr($grupo['id']); ?>" <?php selected($dogcafe_grupo, $grupo['id']); ?>>
+                                <?php echo esc_html($grupo['nombre'] . ' · ' . $grupo['etiqueta']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="description"><?php esc_html_e('Se asigna más adelante, cuando el equipo ya conoce a la familia. Vacío no apunta a ningún grupo y no se rellena solo.', 'terranima-profile'); ?></p>
                 </td>
             </tr>
             <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
@@ -370,8 +386,15 @@ JS;
             $psicologa = $psicologa_posted > 0 ? $psicologa_posted : $current['psicologa'];
             Terranima_Asignaciones::set_for_familia($user_id, $educador, $nutri, $psicologa);
             Terranima_Asignaciones::ensure_for_familia($user_id, true);
+            if (class_exists('Terranima_Dogcafe')) {
+                $grupo_posted = isset($_POST['terranima_dogcafe_grupo']) ? sanitize_key(wp_unslash($_POST['terranima_dogcafe_grupo'])) : '';
+                Terranima_Dogcafe::asignar_familia($user_id, $grupo_posted);
+            }
         } elseif (class_exists('Terranima_Asignaciones')) {
             Terranima_Asignaciones::clear_for_familia($user_id);
+            if (class_exists('Terranima_Dogcafe')) {
+                Terranima_Dogcafe::asignar_familia($user_id, '');
+            }
         }
     }
 
