@@ -564,23 +564,65 @@ final class Terranima_REST
     {
         $id = (int) $request->get_param('id');
         $estado = (string) $request->get_param('estado');
+        $fecha = (string) $request->get_param('fecha');
+        $hora = (string) $request->get_param('hora');
+        $accion = sanitize_key((string) $request->get_param('accion'));
+        $confirmar = rest_sanitize_boolean($request->get_param('confirmar'));
+        $cambia_horario = $fecha !== '' || $hora !== '';
+        $cambia_estado = $estado !== '';
+        $tipo = Terranima_Auth::get_tipo();
 
         if (!Terranima_Citas::current_user_can_manage($id)) {
             return new WP_Error('terranima_forbidden', __('No puedes modificar esta cita.', 'terranima-profile'), array('status' => 403));
         }
 
-        $tipo = Terranima_Auth::get_tipo();
-        if ($tipo === Terranima_Roles::TIPO_PROFESIONAL) {
-            if (!in_array($estado, array('confirmada', 'rechazada', 'completada'), true)) {
-                return new WP_Error('terranima_cita_bad_estado', __('Estado no permitido.', 'terranima-profile'), array('status' => 400));
+        if ($accion === 'aceptar_propuesta' || $accion === 'descartar_propuesta') {
+            if ($tipo !== Terranima_Roles::TIPO_PROFESIONAL) {
+                return new WP_Error('terranima_forbidden', __('Solo el profesional puede resolver el cambio de día.', 'terranima-profile'), array('status' => 403));
             }
-        } elseif ($estado !== 'cancelada') {
-            return new WP_Error('terranima_cita_bad_estado', __('Solo puedes cancelar tus citas.', 'terranima-profile'), array('status' => 400));
+            $result = $accion === 'aceptar_propuesta'
+                ? Terranima_Citas::aceptar_propuesta($id)
+                : Terranima_Citas::descartar_propuesta($id);
+            if (is_wp_error($result)) {
+                return $result;
+            }
+            return rest_ensure_response(Terranima_Citas::serialize($id));
         }
 
-        $result = Terranima_Citas::set_estado($id, $estado);
-        if (is_wp_error($result)) {
-            return $result;
+        if (!$cambia_horario && !$cambia_estado) {
+            return new WP_Error('terranima_cita_vacia', __('No hay cambios en la cita.', 'terranima-profile'), array('status' => 400));
+        }
+
+        if ($cambia_horario && $confirmar && $tipo === Terranima_Roles::TIPO_PROFESIONAL) {
+            $result = Terranima_Citas::confirmar_en_nuevo_dia($id, $fecha, $hora);
+            if (is_wp_error($result)) {
+                return $result;
+            }
+            return rest_ensure_response(Terranima_Citas::serialize($id));
+        }
+
+        if ($cambia_estado) {
+            if ($tipo === Terranima_Roles::TIPO_PROFESIONAL) {
+                if (!in_array($estado, array('confirmada', 'rechazada', 'completada', 'cancelada'), true)) {
+                    return new WP_Error('terranima_cita_bad_estado', __('Estado no permitido.', 'terranima-profile'), array('status' => 400));
+                }
+            } elseif ($estado !== 'cancelada') {
+                return new WP_Error('terranima_cita_bad_estado', __('Solo puedes cancelar tus citas.', 'terranima-profile'), array('status' => 400));
+            }
+
+            $result = Terranima_Citas::set_estado($id, $estado);
+            if (is_wp_error($result)) {
+                return $result;
+            }
+        }
+
+        if ($cambia_horario) {
+            $result = $tipo === Terranima_Roles::TIPO_PROFESIONAL
+                ? Terranima_Citas::reprogramar($id, $fecha, $hora)
+                : Terranima_Citas::proponer_cambio($id, $fecha, $hora);
+            if (is_wp_error($result)) {
+                return $result;
+            }
         }
 
         return rest_ensure_response(Terranima_Citas::serialize($id));

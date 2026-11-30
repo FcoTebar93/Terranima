@@ -22,6 +22,9 @@ final class Terranima_Citas
     public const META_SOLO_PROFESIONAL = 'solo_profesional';
     public const META_PLAN_ID = 'plan_id';
     public const META_CUPO_CONSUMIDO = 'cupo_consumido';
+    /** Día que propone la familia, sin sustituir la cita hasta que el profesional lo acepte. */
+    public const META_FECHA_PROPUESTA = 'fecha_propuesta';
+    public const META_HORA_PROPUESTA = 'hora_propuesta';
 
     public const ESTADOS = array('pendiente', 'confirmada', 'rechazada', 'cancelada', 'completada');
 
@@ -94,6 +97,8 @@ final class Terranima_Citas
             'estado'          => (string) get_post_meta($post_id, self::META_ESTADO, true),
             'notas'           => $post->post_content !== '' ? $post->post_content : null,
             'soloProfesional' => (bool) get_post_meta($post_id, self::META_SOLO_PROFESIONAL, true),
+            'fechaPropuesta'  => ($propuesta_fecha = (string) get_post_meta($post_id, self::META_FECHA_PROPUESTA, true)) !== '' ? $propuesta_fecha : null,
+            'horaPropuesta'   => ($propuesta_hora = (string) get_post_meta($post_id, self::META_HORA_PROPUESTA, true)) !== '' ? $propuesta_hora : null,
             'direccion'       => $familia_id
                 ? (string) get_user_meta($familia_id, Terranima_Roles::META_DIRECCION, true)
                 : '',
@@ -193,18 +198,9 @@ final class Terranima_Citas
             $estado = 'pendiente';
         }
 
-        $hoy = current_time('Y-m-d');
-        $tz = wp_timezone();
-        $inicio = date_create_immutable($hoy . ' 12:00:00', $tz);
-        $limite = $inicio ? $inicio->modify('+30 days')->format('Y-m-d') : $hoy;
-        $fecha_ok = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha);
-        $pasada_de_historial = $fecha_ok && $fecha < $hoy && $estado === 'completada';
-        if (!$fecha_ok || $fecha > $limite || ($fecha < $hoy && !$pasada_de_historial)) {
-            return new WP_Error(
-                'terranima_cita_fecha',
-                __('La cita tiene que ser entre hoy y los próximos 30 días.', 'terranima-profile'),
-                array('status' => 400)
-            );
+        $fecha_ok = self::validar_fecha($fecha, $estado);
+        if (is_wp_error($fecha_ok)) {
+            return $fecha_ok;
         }
 
         $familia_user = get_user_by('id', $familia_id);
@@ -262,7 +258,248 @@ final class Terranima_Citas
             return $cupo;
         }
 
+        if (!isset($data['notificar']) || $data['notificar']) {
+            Terranima_Cita_Mail::tras_crear((int) $post_id);
+        }
+
         return (int) $post_id;
+    }
+
+    /**
+     * Cambia fecha y hora y avisa por correo.
+     *
+     * @param int    $post_id
+     * @param string $fecha
+     * @param string $hora
+     * @return true|WP_Error
+     */
+    public static function reprogramar($post_id, $fecha, $hora)
+    {
+        $post = get_post((int) $post_id);
+        if (!$post || $post->post_type !== Terranima_CPTs::CITA) {
+            return new WP_Error('terranima_cita_not_found', __('Cita no encontrada.', 'terranima-profile'), array('status' => 404));
+        }
+
+        $fecha_antes = (string) get_post_meta($post_id, self::META_FECHA, true);
+        $hora_antes = (string) get_post_meta($post_id, self::META_HORA, true);
+        $fecha = $fecha !== '' ? sanitize_text_field($fecha) : $fecha_antes;
+        $hora = $hora !== '' ? sanitize_text_field($hora) : $hora_antes;
+        $estado = (string) get_post_meta($post_id, self::META_ESTADO, true);
+
+        if ($hora === '') {
+            return new WP_Error('terranima_cita_invalid', __('Faltan fecha, hora o especialidad.', 'terranima-profile'), array('status' => 400));
+        }
+
+        $fecha_ok = self::validar_fecha($fecha, $estado === 'completada' ? 'pendiente' : $estado);
+        if (is_wp_error($fecha_ok)) {
+            return $fecha_ok;
+        }
+
+        if ($fecha === $fecha_antes && $hora === $hora_antes) {
+            return true;
+        }
+
+        self::escribir_horario((int) $post_id, $fecha, $hora);
+        self::limpiar_propuesta((int) $post_id);
+
+        Terranima_Cita_Mail::tras_reprogramar((int) $post_id, $fecha_antes, $hora_antes);
+
+        return true;
+    }
+
+    /**
+     * La familia deja un día alternativo. La cita sigue en su fecha hasta que el profesional acepte.
+     *
+     * @param int    $post_id
+     * @param string $fecha
+     * @param string $hora
+     * @return true|WP_Error
+     */
+    public static function proponer_cambio($post_id, $fecha, $hora)
+    {
+        $post_id = (int) $post_id;
+        $post = get_post($post_id);
+        if (!$post || $post->post_type !== Terranima_CPTs::CITA) {
+            return new WP_Error('terranima_cita_not_found', __('Cita no encontrada.', 'terranima-profile'), array('status' => 404));
+        }
+
+        $estado = (string) get_post_meta($post_id, self::META_ESTADO, true);
+        if (!in_array($estado, array('pendiente', 'confirmada'), true)) {
+            return new WP_Error('terranima_cita_bad_estado', __('Esta cita ya no admite un cambio de día.', 'terranima-profile'), array('status' => 400));
+        }
+
+        $fecha = sanitize_text_field($fecha);
+        $hora = sanitize_text_field($hora);
+        if ($hora === '') {
+            return new WP_Error('terranima_cita_invalid', __('Faltan fecha, hora o especialidad.', 'terranima-profile'), array('status' => 400));
+        }
+
+        $fecha_ok = self::validar_fecha($fecha, 'pendiente');
+        if (is_wp_error($fecha_ok)) {
+            return $fecha_ok;
+        }
+
+        $actual_fecha = (string) get_post_meta($post_id, self::META_FECHA, true);
+        $actual_hora = (string) get_post_meta($post_id, self::META_HORA, true);
+        if ($fecha === $actual_fecha && $hora === $actual_hora) {
+            return new WP_Error('terranima_cita_igual', __('Ese ya es el día de la cita.', 'terranima-profile'), array('status' => 400));
+        }
+
+        update_post_meta($post_id, self::META_FECHA_PROPUESTA, $fecha);
+        update_post_meta($post_id, self::META_HORA_PROPUESTA, $hora);
+        Terranima_Cita_Mail::tras_propuesta_familia($post_id);
+
+        return true;
+    }
+
+    /**
+     * El profesional no mantiene el día pedido: la cita pasa al nuevo día y queda confirmada.
+     *
+     * @param int    $post_id
+     * @param string $fecha
+     * @param string $hora
+     * @return true|WP_Error
+     */
+    public static function confirmar_en_nuevo_dia($post_id, $fecha, $hora)
+    {
+        $post_id = (int) $post_id;
+        $post = get_post($post_id);
+        if (!$post || $post->post_type !== Terranima_CPTs::CITA) {
+            return new WP_Error('terranima_cita_not_found', __('Cita no encontrada.', 'terranima-profile'), array('status' => 404));
+        }
+
+        $estado = (string) get_post_meta($post_id, self::META_ESTADO, true);
+        if (!in_array($estado, array('pendiente', 'confirmada'), true)) {
+            return new WP_Error('terranima_cita_bad_estado', __('Esta cita ya no admite un cambio de día.', 'terranima-profile'), array('status' => 400));
+        }
+
+        $fecha = sanitize_text_field($fecha);
+        $hora = sanitize_text_field($hora);
+        if ($hora === '') {
+            return new WP_Error('terranima_cita_invalid', __('Faltan fecha, hora o especialidad.', 'terranima-profile'), array('status' => 400));
+        }
+
+        $fecha_ok = self::validar_fecha($fecha, 'pendiente');
+        if (is_wp_error($fecha_ok)) {
+            return $fecha_ok;
+        }
+
+        $fecha_antes = (string) get_post_meta($post_id, self::META_FECHA, true);
+        $hora_antes = (string) get_post_meta($post_id, self::META_HORA, true);
+        self::escribir_horario($post_id, $fecha, $hora);
+        self::limpiar_propuesta($post_id);
+
+        if ($estado === 'pendiente') {
+            update_post_meta($post_id, self::META_ESTADO, 'confirmada');
+        }
+
+        Terranima_Cita_Mail::tras_dia_propuesto($post_id, $fecha_antes, $hora_antes);
+
+        return true;
+    }
+
+    /**
+     * @param int $post_id
+     * @return true|WP_Error
+     */
+    public static function aceptar_propuesta($post_id)
+    {
+        $post_id = (int) $post_id;
+        $fecha = (string) get_post_meta($post_id, self::META_FECHA_PROPUESTA, true);
+        $hora = (string) get_post_meta($post_id, self::META_HORA_PROPUESTA, true);
+        if ($fecha === '' || $hora === '') {
+            return new WP_Error('terranima_cita_sin_propuesta', __('No hay un cambio de día pendiente.', 'terranima-profile'), array('status' => 400));
+        }
+
+        $fecha_ok = self::validar_fecha($fecha, 'pendiente');
+        if (is_wp_error($fecha_ok)) {
+            return $fecha_ok;
+        }
+
+        $fecha_antes = (string) get_post_meta($post_id, self::META_FECHA, true);
+        $hora_antes = (string) get_post_meta($post_id, self::META_HORA, true);
+        $estado = (string) get_post_meta($post_id, self::META_ESTADO, true);
+        self::escribir_horario($post_id, $fecha, $hora);
+        self::limpiar_propuesta($post_id);
+
+        if ($estado === 'pendiente') {
+            return self::set_estado($post_id, 'confirmada');
+        }
+
+        Terranima_Cita_Mail::tras_reprogramar($post_id, $fecha_antes, $hora_antes);
+
+        return true;
+    }
+
+    /**
+     * @param int $post_id
+     * @return true|WP_Error
+     */
+    public static function descartar_propuesta($post_id)
+    {
+        $post_id = (int) $post_id;
+        $fecha = (string) get_post_meta($post_id, self::META_FECHA_PROPUESTA, true);
+        if ($fecha === '') {
+            return new WP_Error('terranima_cita_sin_propuesta', __('No hay un cambio de día pendiente.', 'terranima-profile'), array('status' => 400));
+        }
+
+        self::limpiar_propuesta($post_id);
+        Terranima_Cita_Mail::tras_propuesta_descartada($post_id);
+
+        return true;
+    }
+
+    /**
+     * @param int    $post_id
+     * @param string $fecha
+     * @param string $hora
+     */
+    private static function escribir_horario($post_id, $fecha, $hora)
+    {
+        update_post_meta($post_id, self::META_FECHA, $fecha);
+        update_post_meta($post_id, self::META_HORA, $hora);
+        $tipo = (string) get_post_meta($post_id, self::META_TIPO, true);
+        wp_update_post(
+            array(
+                'ID'         => (int) $post_id,
+                'post_title' => sprintf('%s · %s %s', $tipo, $fecha, $hora),
+            )
+        );
+    }
+
+    /**
+     * @param int $post_id
+     */
+    private static function limpiar_propuesta($post_id)
+    {
+        delete_post_meta($post_id, self::META_FECHA_PROPUESTA);
+        delete_post_meta($post_id, self::META_HORA_PROPUESTA);
+    }
+
+    /**
+     * Hoy y los 30 días siguientes. Una cita ya completada puede quedar en el historial.
+     *
+     * @param string $fecha
+     * @param string $estado
+     * @return true|WP_Error
+     */
+    public static function validar_fecha($fecha, $estado = 'pendiente')
+    {
+        $hoy = current_time('Y-m-d');
+        $tz = wp_timezone();
+        $inicio = date_create_immutable($hoy . ' 12:00:00', $tz);
+        $limite = $inicio ? $inicio->modify('+30 days')->format('Y-m-d') : $hoy;
+        $fecha_ok = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha);
+        $pasada_de_historial = $fecha_ok && $fecha < $hoy && $estado === 'completada';
+        if (!$fecha_ok || $fecha > $limite || ($fecha < $hoy && !$pasada_de_historial)) {
+            return new WP_Error(
+                'terranima_cita_fecha',
+                __('La cita tiene que ser entre hoy y los próximos 30 días.', 'terranima-profile'),
+                array('status' => 400)
+            );
+        }
+
+        return true;
     }
 
     /**
@@ -287,6 +524,14 @@ final class Terranima_Citas
 
         if (in_array($estado, array('cancelada', 'rechazada'), true) && !in_array($prev, array('cancelada', 'rechazada'), true)) {
             Terranima_Planes::restore($post_id);
+        }
+
+        if (in_array($estado, array('cancelada', 'rechazada', 'completada'), true)) {
+            self::limpiar_propuesta($post_id);
+        }
+
+        if ($prev !== $estado) {
+            Terranima_Cita_Mail::tras_estado((int) $post_id, $prev, $estado);
         }
 
         return true;
