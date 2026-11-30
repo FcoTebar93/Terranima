@@ -55,6 +55,10 @@ final class Terranima_Asignaciones
             }
         }
 
+        if (class_exists('Terranima_Chat')) {
+            Terranima_Chat::ensure_caso($familia_id);
+        }
+
         return self::get_ids($familia_id);
     }
 

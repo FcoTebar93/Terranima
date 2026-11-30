@@ -7,14 +7,12 @@ import {
   fetchChat,
   fetchChats,
   fetchFamilias,
-  fetchProfesionales,
   markChatRead,
   sendChatMessage,
   TerranimaApiError,
   type ApiChat,
   type ApiFamilia,
   type ApiMensaje,
-  type ApiProfesionalEquipo,
 } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
 import { useLiveChatMessages } from "../useLiveChat";
@@ -44,16 +42,11 @@ interface ChatProf {
   peerId?: string;
   peerNombre?: string;
   peerEspecialidad?: string;
+  participantes?: string[];
   mensajes: Mensaje[];
   noLeidos: number;
   preview?: string;
   previewAutor?: "cliente" | "profesional" | null;
-}
-
-interface ProfesionalOption {
-  id: string;
-  nombre: string;
-  especialidad: string;
 }
 
 interface FamiliaOption {
@@ -73,9 +66,13 @@ interface ProfChatPageProps {
 
 function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatProf[] {
   const f1 = familiasDemo[0];
-  const otro = equipoDemo.find(p => p.nombre !== profesionalNombre) ?? equipoDemo[1];
+  const voces = [
+    { nombre: "Clara Rius", especialidad: "Psicología", texto: "Rocky se bloquea con los truenos. Propongo verlo en la cita individual y contaros cómo queda la pauta en casa.", hora: "10:05" },
+    { nombre: "Laura Vidal", especialidad: "Educación canina", texto: "De acuerdo. Yo trabajo habituación al ruido; avisad si cambia la alimentación.", hora: "10:22" },
+    { nombre: "Noelia Serra", especialidad: "Nutrición", texto: "La dieta blanda sigue unos días. Si baja el apetito con el estrés, lo ajustamos.", hora: "10:40" },
+  ];
   const equipo: ChatProf = {
-    id: "peq",
+    id: "caso-" + f1.id,
     familiaId: f1.id,
     familiaNombre: f1.nombre,
     tutor: f1.tutor,
@@ -83,34 +80,19 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
     ambito: "equipo",
     kind: "equipo",
     animal: null,
-    peerId: String(otro.id),
-    peerNombre: otro.nombre,
-    peerEspecialidad: otro.especialidad,
-    noLeidos: 1,
-    mensajes: [
-      {
-        id: "e1",
-        texto: "Coordinamos el caso de Rocky: ruidos + dieta blanda. ¿Os encaja revisar juntos antes de la sesión del 22?",
-        autor: "profesional",
-        autorNombre: otro.nombre,
-        autorEspecialidad: otro.especialidad,
-        mio: false,
-        hora: "10:15",
-        fecha: "2026-07-26",
-        leido: false,
-      },
-      {
-        id: "e2",
-        texto: "De acuerdo. Yo trabajo habituación al ruido; avisad si cambia la alimentación.",
-        autor: "profesional",
-        autorNombre: profesionalNombre,
-        autorEspecialidad: especialidad,
-        mio: true,
-        hora: "10:42",
-        fecha: "2026-07-26",
-        leido: true,
-      },
-    ],
+    participantes: equipoDemo.map(p => `${p.nombre} · ${p.especialidad}`),
+    noLeidos: voces.some(v => v.nombre !== profesionalNombre) ? 1 : 0,
+    mensajes: voces.map((v, i) => ({
+      id: "e" + (i + 1),
+      texto: v.texto,
+      autor: "profesional" as const,
+      autorNombre: v.nombre,
+      autorEspecialidad: v.especialidad,
+      mio: v.nombre === profesionalNombre,
+      hora: v.hora,
+      fecha: "2026-07-26",
+      leido: v.nombre === profesionalNombre,
+    })),
   };
 
   if (especialidad === "Psicología") {
@@ -189,6 +171,7 @@ function mapApiToProf(c: ApiChat): ChatProf {
     peerId: c.peerUserId != null ? String(c.peerUserId) : undefined,
     peerNombre: c.peerNombre || (c.kind === "equipo" || c.ambito === "equipo" ? c.nombre : undefined),
     peerEspecialidad: c.peerEspecialidad,
+    participantes: c.participantes,
     mensajes: c.mensajes || [],
     noLeidos: c.noLeidos ?? 0,
     preview: c.preview,
@@ -265,19 +248,11 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
       animales: f.animales,
     })))
   );
-  const [profesionales, setProfesionales] = useState<ProfesionalOption[]>(() =>
-    wpMode
-      ? []
-      : equipoDemo
-          .filter(p => p.nombre !== profesionalNombre)
-          .map(p => ({ id: String(p.id), nombre: p.nombre, especialidad: p.especialidad }))
-  );
   const [chatActivoId, setChatActivoId] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
   const [nuevoOpen, setNuevoOpen] = useState(!!focus?.openCreate && focus?.chatKind === "equipo");
   const [tab, setTab] = useState<ProfChatKind>(focus?.chatKind ?? "cliente");
   const [familiaId, setFamiliaId] = useState(focus?.familiaId ?? "");
-  const [peerId, setPeerId] = useState("");
   const [loading, setLoading] = useState(wpMode);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -288,7 +263,6 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
   const familiaForm = familias.find(f => f.id === familiaId) ?? familias[0];
   const visibles = chats.filter(c => c.kind === tab);
   const unreadTotal = chats.reduce((n, c) => n + (c.noLeidos || 0), 0);
-  const peerForm = profesionales.find(p => p.id === peerId) ?? profesionales[0];
   const casoContexto = familiaId ? familias.find(f => f.id === familiaId) : undefined;
 
   useLiveChatMessages(
@@ -327,31 +301,14 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
     Promise.all([
       fetchChats(),
       fetchFamilias(),
-      fetchProfesionales().catch(() => [] as ApiProfesionalEquipo[]),
     ])
-      .then(([chatList, famList, profList]) => {
+      .then(([chatList, famList]) => {
         if (cancelled) return;
         const mappedFam = famList.map(mapFamilia);
         setFamilias(mappedFam);
         if (mappedFam[0] && !familiaId) {
           setFamiliaId(mappedFam[0].id);
         }
-        const fromRoute = (profList as ApiProfesionalEquipo[]).map(p => ({
-          id: String(p.id),
-          nombre: p.nombre,
-          especialidad: p.especialidad,
-        }));
-        const fromFamilias: ProfesionalOption[] = [];
-        for (const f of famList) {
-          for (const p of f.equipo ?? []) {
-            if (!fromFamilias.some(x => x.id === String(p.id))) {
-              fromFamilias.push({ id: String(p.id), nombre: p.nombre, especialidad: p.especialidad });
-            }
-          }
-        }
-        const mappedProf = (fromRoute.length ? fromRoute : fromFamilias);
-        setProfesionales(mappedProf);
-        if (mappedProf[0] && !peerId) setPeerId(mappedProf[0].id);
         setChats(chatList.map(mapApiToProf));
       })
       .catch(err => {
@@ -370,8 +327,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
     if (!wpMode && !familiaId && familias[0]) {
       setFamiliaId(familias[0].id);
     }
-    if (!peerId && profesionales[0]) setPeerId(profesionales[0].id);
-  }, [wpMode, familiaId, familias, peerId, profesionales]);
+  }, [wpMode, familiaId, familias]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -398,11 +354,11 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
     );
   };
 
-  const crearChatCon = async (kind: ProfChatKind, famId: string, peerOverride?: string) => {
+  const crearChatCon = async (kind: ProfChatKind, famId: string) => {
     if (kind === "equipo") {
-      const peer = profesionales.find(p => p.id === (peerOverride || peerId)) ?? profesionales[0];
-      if (!peer) return;
-      const existe = chats.find(c => c.kind === "equipo" && c.peerId === peer.id);
+      const fam = familias.find(f => f.id === famId) ?? familias[0];
+      if (!fam) return;
+      const existe = chats.find(c => c.kind === "equipo" && c.familiaId === fam.id);
       if (existe) {
         setNuevoOpen(false);
         await abrirChat(existe.id);
@@ -412,10 +368,9 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
         setError("");
         try {
           const created = await createChat({
-            familiaUserId: famId && Number(famId) ? Number(famId) : undefined,
+            familiaUserId: Number(fam.id),
             ambito: "equipo",
             kind: "equipo",
-            peerUserId: Number(peer.id) || peer.id,
           });
           const mapped = mapApiToProf(created);
           setChats(prev => {
@@ -429,19 +384,16 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
         }
         return;
       }
-      const fam = famId ? familias.find(f => f.id === famId) : undefined;
       const nuevo: ChatProf = {
-        id: String(Date.now()),
-        familiaId: fam?.id ?? "",
-        familiaNombre: fam?.nombre ?? "",
-        tutor: fam?.tutor ?? "",
-        direccion: fam?.direccion ?? "",
+        id: "caso-" + fam.id,
+        familiaId: fam.id,
+        familiaNombre: fam.nombre,
+        tutor: fam.tutor,
+        direccion: fam.direccion,
         ambito: "equipo",
         kind: "equipo",
         animal: null,
-        peerId: peer.id,
-        peerNombre: peer.nombre,
-        peerEspecialidad: peer.especialidad,
+        participantes: equipoDemo.map(p => `${p.nombre} · ${p.especialidad}`),
         noLeidos: 0,
         mensajes: [],
       };
@@ -577,10 +529,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
     setTexto("");
   };
 
-  const tituloChat = (chat: ChatProf) => {
-    if (chat.kind === "equipo") return chat.peerNombre || "Profesional";
-    return chat.familiaNombre;
-  };
+  const tituloChat = (chat: ChatProf) => chat.familiaNombre;
 
   const iconoChat = (chat: ChatProf) => {
     if (chat.kind === "equipo") return <Stethoscope size={18} style={{ color: brand.azulNoche }} />;
@@ -618,7 +567,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
         >
           {([
             { id: "cliente" as const, label: "Con familias" },
-            { id: "equipo" as const, label: "Interno" },
+            { id: "equipo" as const, label: "Equipo" },
           ]).map(t => (
             <button
               key={t.id}
@@ -653,8 +602,8 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
             <div className="p-8 text-center">
               <p className="text-sm" style={{ color: brand.carbonMuted }}>
                 {tab === "equipo"
-                  ? "Aún no hay chats internos. Crea una conversación con otro profesional."
-                  : "Aún no hay chats. Crea el primero."}
+                  ? "Aún no hay chat de equipo. Ábrelo eligiendo una familia."
+                  : "Aún no hay chats con familias. Crea el primero."}
               </p>
             </div>
           ) : (
@@ -679,7 +628,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
                   </p>
                   <p className="text-xs mt-0.5 truncate" style={{ color: brand.carbonMuted }}>
                     {chat.kind === "equipo"
-                      ? [chat.peerEspecialidad, chat.familiaNombre ? `Sobre ${chat.familiaNombre}` : "Chat interno"].filter(Boolean).join(" · ")
+                      ? (chat.participantes?.join(" / ") || "Las tres profesionales del caso")
                       : chat.tutor}
                   </p>
                   <p className="text-xs mt-1 truncate" style={{ color: chat.noLeidos ? brand.carbon : brand.carbonMuted, fontWeight: chat.noLeidos ? 500 : 400 }}>
@@ -712,7 +661,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-semibold" style={{ color: brand.ciruela }}>
-                  {tab === "equipo" ? "Nueva conversación interna" : "Nuevo chat"}
+                  {tab === "equipo" ? "Chat del equipo" : "Nuevo chat"}
                 </h3>
                 <button type="button" onClick={() => setNuevoOpen(false)} style={{ color: brand.carbonMuted }}>
                   <X size={18} />
@@ -721,42 +670,37 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
               {tab === "equipo" ? (
                 <>
                   <p className="text-xs" style={{ color: brand.carbonMuted }}>
-                    Elige con qué profesional hablar. La familia no verá este hilo.
+                    Un chat por familia, para la educadora, la nutricionista y la psicóloga asignadas. La familia no lo ve.
                   </p>
-                  {casoContexto && (
-                    <p className="text-xs px-3 py-2 rounded" style={{ background: brand.azulNocheSoft, color: brand.azulNoche }}>
-                      Contexto del caso: {casoContexto.nombre}
-                    </p>
-                  )}
-                  {profesionales.length === 0 ? (
-                    <p className="text-sm" style={{ color: brand.carbonMuted }}>No hay otros profesionales disponibles.</p>
+                  {familias.length === 0 ? (
+                    <p className="text-sm" style={{ color: brand.carbonMuted }}>No hay familias asignadas.</p>
                   ) : (
                     <>
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium" style={{ color: brand.carbon }}>Profesional</label>
+                        <label className="text-xs font-medium" style={{ color: brand.carbon }}>Familia</label>
                         <select
-                          value={peerId}
-                          onChange={e => setPeerId(e.target.value)}
+                          value={familiaId}
+                          onChange={e => setFamiliaId(e.target.value)}
                           className="w-full px-3 py-2 rounded text-sm outline-none"
                           style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
                         >
-                          {profesionales.map(p => (
-                            <option key={p.id} value={p.id}>{p.nombre} — {p.especialidad}</option>
+                          {familias.map(f => (
+                            <option key={f.id} value={f.id}>{f.nombre} — {f.tutor}</option>
                           ))}
                         </select>
-                        {peerForm && (
-                          <p className="text-xs" style={{ color: brand.carbonMuted }}>
-                            {peerForm.especialidad}
-                          </p>
-                        )}
                       </div>
+                      {casoContexto && (
+                        <p className="text-xs px-3 py-2 rounded" style={{ background: brand.azulNocheSoft, color: brand.azulNoche }}>
+                          Entran las profesionales asignadas a {casoContexto.nombre}.
+                        </p>
+                      )}
                       <button
                         type="button"
                         onClick={() => void crearChat()}
                         className="w-full py-2.5 rounded text-sm font-semibold"
                         style={{ background: brand.mostaza, color: brand.carbon }}
                       >
-                        Abrir conversación
+                        Abrir chat del equipo
                       </button>
                     </>
                   )}
@@ -835,7 +779,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
           </p>
           <p className="text-xs truncate flex items-center gap-1" style={{ color: brand.carbonMuted }}>
             {chatActivo.kind === "equipo"
-              ? [chatActivo.peerEspecialidad, "La familia no ve este hilo"].filter(Boolean).join(" · ")
+              ? <>{(chatActivo.participantes?.join(" / ") || "Equipo del caso")}<br />La familia no ve este hilo</>
               : <><MapPin size={11} /> {chatActivo.direccion}</>}
           </p>
         </div>
@@ -912,7 +856,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
               void enviar();
             }
           }}
-          placeholder={chatActivo.kind === "equipo" ? `Escribe a ${chatActivo.peerNombre || "tu compañero/a"}…` : "Escribe un mensaje…"}
+          placeholder={chatActivo.kind === "equipo" ? "Escribe al equipo…" : "Escribe un mensaje…"}
           className="flex-1 px-4 py-2 rounded-full text-sm outline-none"
           style={{ background: brand.crema, border: `1px solid ${brand.border}`, color: brand.carbon }}
         />

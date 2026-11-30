@@ -42,36 +42,32 @@ final class Terranima_Chat
         $tipo = Terranima_Auth::get_tipo();
         $no_leidos = self::unread_count((int) $row['id'], $user_id);
 
-        $peer_id = isset($row['peer_user_id']) ? (int) $row['peer_user_id'] : 0;
         $creator_id = $row['profesional_user_id'] ? (int) $row['profesional_user_id'] : 0;
-        $other_id = 0;
-        if ($is_equipo) {
-            $other_id = ($peer_id === (int) $user_id) ? $creator_id : $peer_id;
+        $participantes = array();
+        if ($is_equipo && $familia_id > 0) {
+            foreach (Terranima_Asignaciones::get_equipo($familia_id) as $miembro) {
+                $participantes[] = $miembro['nombre'] . ' · ' . $miembro['especialidad'];
+            }
         }
-        $other_user = $other_id ? get_user_by('id', $other_id) : null;
-        $other_nombre = $other_user ? Terranima_Auth::get_display_name($other_user) : '';
-        $other_esp_slug = $other_user ? (string) get_user_meta($other_user->ID, Terranima_Roles::META_ESPECIALIDAD, true) : '';
-        $other_esp = $other_esp_slug ? (Terranima_Auth::especialidad_label($other_esp_slug) ?: $other_esp_slug) : '';
 
         $payload = array(
             'id'               => (string) $row['id'],
-            'nombre'           => $is_equipo ? ($other_nombre ?: 'Profesional') : $especialidad,
-            'especialidad'     => $is_equipo ? $other_esp_slug : $especialidad_slug,
-            'especialidadLabel'=> $is_equipo ? ($other_esp ?: 'Equipo') : $especialidad,
+            'nombre'           => $is_equipo ? ($familia_nombre ?: 'Caso') : $especialidad,
+            'especialidad'     => $is_equipo ? 'caso' : $especialidad_slug,
+            'especialidadLabel'=> $is_equipo ? 'Equipo' : $especialidad,
             'ambito'           => $ambito,
             'kind'             => $is_equipo ? 'equipo' : 'cliente',
             'animal'           => $animal,
-            'subtitulo'        => $is_equipo
-                ? ($familia_nombre ? ('Sobre ' . $familia_nombre) : 'Chat interno')
-                : 'Chat familiar',
+            'subtitulo'        => $is_equipo ? 'Chat del equipo' : 'Chat familiar',
+            'participantes'    => $participantes,
             'familiaUserId'    => $familia_id ?: null,
             'familiaNombre'    => $familia_nombre,
             'tutor'            => $tutor,
             'direccion'        => $direccion,
             'profesionalUserId'=> $creator_id ?: null,
-            'peerUserId'       => $other_id ?: null,
-            'peerNombre'       => $other_nombre,
-            'peerEspecialidad' => $other_esp,
+            'peerUserId'       => null,
+            'peerNombre'       => '',
+            'peerEspecialidad' => '',
             'noLeidos'         => $no_leidos,
             'enLinea'          => false,
             'updatedAt'        => (string) $row['updated_at'],
@@ -79,7 +75,12 @@ final class Terranima_Chat
 
         $messages = self::list_messages((int) $row['id']);
         $last = end($messages);
-        $payload['preview'] = $last ? $last['texto'] : '';
+        $payload['preview'] = '';
+        if ($last) {
+            $payload['preview'] = ($is_equipo && empty($last['mio']) && $last['autorNombre'] !== '')
+                ? ($last['autorNombre'] . ': ' . $last['texto'])
+                : $last['texto'];
+        }
         $payload['previewAutor'] = $last ? $last['autor'] : null;
         $payload['previewHora'] = $last ? $last['hora'] : '';
         $payload['previewFecha'] = $last ? $last['fecha'] : '';
@@ -107,31 +108,24 @@ final class Terranima_Chat
 
         if ($tipo === Terranima_Roles::TIPO_PROFESIONAL) {
             $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
-            $me = (int) $user->ID;
             $familia_ids = Terranima_Asignaciones::familia_ids_for_profesional($user);
+            foreach ($familia_ids as $fid) {
+                self::ensure_caso((int) $fid);
+            }
+            $caso_sql = '0';
+            if (!empty($familia_ids)) {
+                $caso_sql = implode(',', array_map('intval', $familia_ids));
+            }
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $rows = $wpdb->get_results(
                 $wpdb->prepare(
                     "SELECT id, familia_user_id, ambito FROM {$table}
-                    WHERE (especialidad = %s AND ambito <> 'equipo')
-                       OR (ambito = 'equipo' AND (profesional_user_id = %d OR peer_user_id = %d))
+                    WHERE (especialidad = %s AND ambito <> 'equipo' AND familia_user_id IN ({$caso_sql}))
+                       OR (ambito = 'equipo' AND (peer_user_id IS NULL OR peer_user_id = 0) AND familia_user_id IN ({$caso_sql}))
                     ORDER BY updated_at DESC LIMIT 100",
-                    $esp,
-                    $me,
-                    $me
+                    $esp
                 ),
                 ARRAY_A
-            );
-            $rows = array_values(
-                array_filter(
-                    $rows,
-                    static function ($row) use ($familia_ids) {
-                        if ((string) $row['ambito'] === 'equipo') {
-                            return true;
-                        }
-                        return in_array((int) $row['familia_user_id'], $familia_ids, true);
-                    }
-                )
             );
         } else {
             // Las familias nunca ven el chat interno del equipo.
@@ -156,6 +150,51 @@ final class Terranima_Chat
     }
 
     /**
+     * Un chat de equipo por familia. Lo ven las profesionales asignadas ahora; la familia no.
+     *
+     * @param int $familia_id
+     * @return int
+     */
+    public static function ensure_caso($familia_id)
+    {
+        global $wpdb;
+
+        $familia_id = (int) $familia_id;
+        if ($familia_id <= 0) {
+            return 0;
+        }
+
+        $table = Terranima_DB::table_conversations();
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $existing = $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT id FROM {$table}
+                WHERE ambito = 'equipo' AND familia_user_id = %d AND (peer_user_id IS NULL OR peer_user_id = 0)
+                ORDER BY id ASC LIMIT 1",
+                $familia_id
+            )
+        );
+        if ($existing) {
+            return (int) $existing;
+        }
+
+        $now = current_time('mysql');
+        $wpdb->insert(
+            $table,
+            array(
+                'familia_user_id' => $familia_id,
+                'especialidad'    => 'caso',
+                'ambito'          => 'equipo',
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ),
+            array('%d', '%s', '%s', '%s', '%s')
+        );
+
+        return (int) $wpdb->insert_id;
+    }
+
+    /**
      * @param array<string, mixed> $data
      * @return int|WP_Error conversation id
      */
@@ -175,60 +214,21 @@ final class Terranima_Chat
             if ($tipo !== Terranima_Roles::TIPO_PROFESIONAL) {
                 return new WP_Error('terranima_forbidden', __('El chat interno es solo para el equipo.', 'terranima-profile'), array('status' => 403));
             }
-
-            $peer_id = isset($data['peer_user_id']) ? (int) $data['peer_user_id'] : 0;
-            if ($peer_id <= 0 || $peer_id === (int) $user->ID) {
-                return new WP_Error('terranima_chat_peer', __('Selecciona a otro profesional.', 'terranima-profile'), array('status' => 400));
+            if ($familia_id <= 0) {
+                return new WP_Error('terranima_chat_familia', __('Selecciona una familia.', 'terranima-profile'), array('status' => 400));
             }
-            $peer = get_user_by('id', $peer_id);
-            if (!$peer || Terranima_Auth::get_tipo($peer) !== Terranima_Roles::TIPO_PROFESIONAL) {
-                return new WP_Error('terranima_chat_peer', __('Esa cuenta no es un profesional.', 'terranima-profile'), array('status' => 400));
+            if (!Terranima_Asignaciones::profesional_is_assigned_to_familia((int) $user->ID, $familia_id)) {
+                return new WP_Error(
+                    'terranima_chat_not_assigned',
+                    __('Solo puedes abrir el chat de las familias asignadas a ti.', 'terranima-profile'),
+                    array('status' => 403)
+                );
             }
-
-            $me = (int) $user->ID;
-            $table = Terranima_DB::table_conversations();
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $existing = $wpdb->get_var(
-                $wpdb->prepare(
-                    "SELECT id FROM {$table} WHERE ambito = 'equipo'
-                    AND ((profesional_user_id = %d AND peer_user_id = %d) OR (profesional_user_id = %d AND peer_user_id = %d))
-                    LIMIT 1",
-                    $me,
-                    $peer_id,
-                    $peer_id,
-                    $me
-                )
-            );
-            if ($existing) {
-                if ($familia_id > 0) {
-                    $wpdb->update(
-                        $table,
-                        array('familia_user_id' => $familia_id, 'updated_at' => current_time('mysql')),
-                        array('id' => (int) $existing),
-                        array('%d', '%s'),
-                        array('%d')
-                    );
-                }
-                return (int) $existing;
-            }
-
-            $now = current_time('mysql');
-            $wpdb->insert(
-                $table,
-                array(
-                    'familia_user_id'     => $familia_id,
-                    'profesional_user_id' => $me,
-                    'peer_user_id'        => $peer_id,
-                    'especialidad'        => 'equipo',
-                    'ambito'              => 'equipo',
-                    'created_at'          => $now,
-                    'updated_at'          => $now,
-                )
-            );
-            if (!$wpdb->insert_id) {
+            $id = self::ensure_caso($familia_id);
+            if ($id <= 0) {
                 return new WP_Error('terranima_chat_create', __('No se pudo crear el chat.', 'terranima-profile'), array('status' => 500));
             }
-            return (int) $wpdb->insert_id;
+            return $id;
         }
 
         if ($tipo === Terranima_Roles::TIPO_PROFESIONAL) {
@@ -523,13 +523,11 @@ final class Terranima_Chat
             if ($tipo !== Terranima_Roles::TIPO_PROFESIONAL) {
                 return false;
             }
-            $me = (int) $user->ID;
-            $creator = isset($row['profesional_user_id']) ? (int) $row['profesional_user_id'] : 0;
             $peer = isset($row['peer_user_id']) ? (int) $row['peer_user_id'] : 0;
-            if ($peer <= 0) {
-                return true;
+            if ($peer > 0) {
+                return false;
             }
-            return $me === $creator || $me === $peer;
+            return Terranima_Asignaciones::profesional_is_assigned_to_familia((int) $user->ID, (int) $row['familia_user_id']);
         }
 
         if ($tipo === Terranima_Roles::TIPO_PROFESIONAL) {

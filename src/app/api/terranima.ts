@@ -254,6 +254,7 @@ export type ApiChat = {
   peerUserId?: number;
   peerNombre?: string;
   peerEspecialidad?: string;
+  participantes?: string[];
   noLeidos: number;
   enLinea?: boolean;
   preview?: string;
