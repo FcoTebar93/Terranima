@@ -22,10 +22,45 @@ final class Terranima_User_Admin
         add_action('personal_options_update', array(__CLASS__, 'save_fields'));
         add_action('edit_user_profile_update', array(__CLASS__, 'save_fields'));
         add_action('set_user_role', array(__CLASS__, 'on_set_user_role'), 10, 2);
+        add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue_user_admin_assets'));
         add_filter('editable_roles', array(__CLASS__, 'filter_editable_roles'));
         add_filter('manage_users_columns', array(__CLASS__, 'users_column'));
         add_filter('manage_users_custom_column', array(__CLASS__, 'users_column_content'), 10, 3);
         add_filter('manage_users_sortable_columns', array(__CLASS__, 'users_sortable'));
+    }
+
+    /**
+     * @param string $hook
+     */
+    public static function enqueue_user_admin_assets($hook)
+    {
+        if ($hook !== 'user-edit.php' && $hook !== 'profile.php' && $hook !== 'user-new.php') {
+            return;
+        }
+        if (!current_user_can('promote_users')) {
+            return;
+        }
+
+        wp_enqueue_script('jquery');
+        $js = <<<'JS'
+(function () {
+  function syncFamiliaFields() {
+    var status = document.getElementById('terranima_status');
+    if (!status) return;
+    var isFamilia = status.value === 'familia';
+    document.querySelectorAll('.terranima-solo-familia').forEach(function (row) {
+      row.style.display = isFamilia ? '' : 'none';
+    });
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var status = document.getElementById('terranima_status');
+    if (!status) return;
+    status.addEventListener('change', syncFamiliaFields);
+    syncFamiliaFields();
+  });
+})();
+JS;
+        wp_add_inline_script('jquery', $js);
     }
 
     /**
@@ -68,6 +103,8 @@ final class Terranima_User_Admin
                 $esp = (string) get_user_meta($user_id, Terranima_Roles::META_ESPECIALIDAD, true);
                 if ($esp === 'nutricion') {
                     $status = 'nutricionista';
+                } elseif ($esp === 'psicologia') {
+                    $status = 'psicologa';
                 }
             }
             if ($status !== 'none') {
@@ -102,7 +139,7 @@ final class Terranima_User_Admin
             $sesiones = class_exists('Terranima_Planes') ? Terranima_Planes::DEFAULT_SESIONES : 8;
         }
         $is_admin = in_array('administrator', (array) $user->roles, true);
-        $asignados = array('educador' => 0, 'nutricionista' => 0);
+        $asignados = array('educador' => 0, 'nutricionista' => 0, 'psicologa' => 0);
         if (class_exists('Terranima_Asignaciones') && $status === 'familia') {
             $asignados = Terranima_Asignaciones::ensure_for_familia((int) $user->ID, true);
         } elseif (class_exists('Terranima_Asignaciones')) {
@@ -114,6 +151,13 @@ final class Terranima_User_Admin
         $nutricionistas = class_exists('Terranima_Asignaciones')
             ? Terranima_Asignaciones::list_activos_por_especialidad('nutricion')
             : array();
+        $psicologas = class_exists('Terranima_Asignaciones')
+            ? Terranima_Asignaciones::list_activos_por_especialidad('psicologia')
+            : array();
+        $educadores = self::ensure_option_includes($educadores, (int) $asignados['educador']);
+        $nutricionistas = self::ensure_option_includes($nutricionistas, (int) $asignados['nutricionista']);
+        $psicologas = self::ensure_option_includes($psicologas, (int) $asignados['psicologa']);
+        $familia_display = ($status === 'familia') ? '' : 'display:none;';
         ?>
         <h2><?php esc_html_e('Terranima', 'terranima-profile'); ?></h2>
         <table class="form-table" role="presentation">
@@ -127,6 +171,7 @@ final class Terranima_User_Admin
                         <optgroup label="<?php echo esc_attr__('Profesional', 'terranima-profile'); ?>">
                             <option value="educador" <?php selected($status, 'educador'); ?>><?php esc_html_e('Educador', 'terranima-profile'); ?></option>
                             <option value="nutricionista" <?php selected($status, 'nutricionista'); ?>><?php esc_html_e('Nutricionista', 'terranima-profile'); ?></option>
+                            <option value="psicologa" <?php selected($status, 'psicologa'); ?>><?php esc_html_e('Psicóloga', 'terranima-profile'); ?></option>
                         </optgroup>
                     </select>
                     <p class="description">
@@ -134,59 +179,84 @@ final class Terranima_User_Admin
                     </p>
                     <?php if ($is_admin && $status === 'none') : ?>
                         <p class="description" style="color:#996800;">
-                            <?php esc_html_e('Esta cuenta es administradora de WordPress: entra por wp-admin, no por /profile. Para usar el portal, asígnale un rol Terranima (Familia, Educador o Nutricionista).', 'terranima-profile'); ?>
+                            <?php esc_html_e('Esta cuenta es administradora de WordPress: entra por wp-admin, no por /profile. Para usar el portal, asígnale un rol Terranima (Familia, Educador, Nutricionista o Psicóloga).', 'terranima-profile'); ?>
                         </p>
                     <?php endif; ?>
                 </td>
             </tr>
-            <tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
                 <th><label for="terranima_nombre_familia"><?php esc_html_e('Nombre de familia', 'terranima-profile'); ?></label></th>
                 <td>
                     <input type="text" class="regular-text" name="terranima_nombre_familia" id="terranima_nombre_familia" value="<?php echo esc_attr($nombre_familia); ?>" />
-                    <p class="description"><?php esc_html_e('Solo aplica a familias.', 'terranima-profile'); ?></p>
                 </td>
             </tr>
-            <tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
                 <th><label for="terranima_numero_socio"><?php esc_html_e('Número de socio', 'terranima-profile'); ?></label></th>
                 <td>
                     <input type="text" class="regular-text" name="terranima_numero_socio" id="terranima_numero_socio" value="<?php echo esc_attr($numero_socio); ?>" />
                 </td>
             </tr>
-            <tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
                 <th><label for="terranima_direccion"><?php esc_html_e('Dirección', 'terranima-profile'); ?></label></th>
                 <td>
                     <input type="text" class="regular-text" name="terranima_direccion" id="terranima_direccion" value="<?php echo esc_attr($direccion); ?>" />
                 </td>
             </tr>
-            <tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
                 <th><label for="terranima_educador_id"><?php esc_html_e('Educador asignado', 'terranima-profile'); ?></label></th>
                 <td>
                     <select name="terranima_educador_id" id="terranima_educador_id">
-                        <option value="0"><?php esc_html_e('— Auto (aleatorio al guardar) —', 'terranima-profile'); ?></option>
+                        <option value="0"><?php esc_html_e('— Auto (aleatorio si está vacío) —', 'terranima-profile'); ?></option>
                         <?php foreach ($educadores as $p) : ?>
                             <option value="<?php echo esc_attr((string) $p['id']); ?>" <?php selected($asignados['educador'], (int) $p['id']); ?>>
                                 <?php echo esc_html($p['nombre']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <p class="description"><?php esc_html_e('Solo familias. Si dejas Auto y no hay uno guardado, se elige un educador al azar.', 'terranima-profile'); ?></p>
+                    <?php if (empty($educadores)) : ?>
+                        <p class="description" style="color:#996800;"><?php esc_html_e('No hay educadores activos. Crea uno con rol Terranima = Educador.', 'terranima-profile'); ?></p>
+                    <?php else : ?>
+                        <p class="description"><?php esc_html_e('Elige el educador de esta familia. Si dejas Auto y aún no hay uno, se asigna uno al azar al guardar.', 'terranima-profile'); ?></p>
+                    <?php endif; ?>
                 </td>
             </tr>
-            <tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
                 <th><label for="terranima_nutricionista_id"><?php esc_html_e('Nutricionista asignado', 'terranima-profile'); ?></label></th>
                 <td>
                     <select name="terranima_nutricionista_id" id="terranima_nutricionista_id">
-                        <option value="0"><?php esc_html_e('— Auto (aleatorio al guardar) —', 'terranima-profile'); ?></option>
+                        <option value="0"><?php esc_html_e('— Auto (aleatorio si está vacío) —', 'terranima-profile'); ?></option>
                         <?php foreach ($nutricionistas as $p) : ?>
                             <option value="<?php echo esc_attr((string) $p['id']); ?>" <?php selected($asignados['nutricionista'], (int) $p['id']); ?>>
                                 <?php echo esc_html($p['nombre']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <p class="description"><?php esc_html_e('Solo familias. Si dejas Auto y no hay uno guardado, se elige un nutricionista al azar.', 'terranima-profile'); ?></p>
+                    <?php if (empty($nutricionistas)) : ?>
+                        <p class="description" style="color:#996800;"><?php esc_html_e('No hay nutricionistas activos. Crea uno con rol Terranima = Nutricionista.', 'terranima-profile'); ?></p>
+                    <?php else : ?>
+                        <p class="description"><?php esc_html_e('Elige el nutricionista de esta familia. Si dejas Auto y aún no hay uno, se asigna uno al azar al guardar.', 'terranima-profile'); ?></p>
+                    <?php endif; ?>
                 </td>
             </tr>
-            <tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
+                <th><label for="terranima_psicologa_id"><?php esc_html_e('Psicóloga asignada', 'terranima-profile'); ?></label></th>
+                <td>
+                    <select name="terranima_psicologa_id" id="terranima_psicologa_id">
+                        <option value="0"><?php esc_html_e('— Auto (aleatorio si está vacío) —', 'terranima-profile'); ?></option>
+                        <?php foreach ($psicologas as $p) : ?>
+                            <option value="<?php echo esc_attr((string) $p['id']); ?>" <?php selected($asignados['psicologa'], (int) $p['id']); ?>>
+                                <?php echo esc_html($p['nombre']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if (empty($psicologas)) : ?>
+                        <p class="description" style="color:#996800;"><?php esc_html_e('No hay psicólogas activas. Crea una con rol Terranima = Psicóloga.', 'terranima-profile'); ?></p>
+                    <?php else : ?>
+                        <p class="description"><?php esc_html_e('Elige la psicóloga de esta familia. Si dejas Auto y aún no hay una, se asigna una al azar al guardar. Las citas individuales de psicología van con ella.', 'terranima-profile'); ?></p>
+                    <?php endif; ?>
+                </td>
+            </tr>
+            <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
                 <th><label for="terranima_sesiones_contratadas"><?php esc_html_e('Sesiones del bono', 'terranima-profile'); ?></label></th>
                 <td>
                     <input type="number" class="small-text" min="1" max="500" name="terranima_sesiones_contratadas" id="terranima_sesiones_contratadas" value="<?php echo esc_attr((string) $sesiones); ?>" />
@@ -204,6 +274,38 @@ final class Terranima_User_Admin
             </tr>
         </table>
         <?php
+    }
+
+    /**
+     * Incluye al profesional ya asignado aunque ya no esté en la lista de activos.
+     *
+     * @param array<int, array{id: int, nombre: string}> $list
+     * @param int                                        $current_id
+     * @return array<int, array{id: int, nombre: string}>
+     */
+    private static function ensure_option_includes($list, $current_id)
+    {
+        $current_id = (int) $current_id;
+        if ($current_id <= 0) {
+            return $list;
+        }
+        foreach ($list as $item) {
+            if ((int) $item['id'] === $current_id) {
+                return $list;
+            }
+        }
+        $user = get_userdata($current_id);
+        if (!$user) {
+            return $list;
+        }
+        array_unshift(
+            $list,
+            array(
+                'id'     => $current_id,
+                'nombre' => Terranima_Auth::get_display_name($user) . ' ' . __('(asignado)', 'terranima-profile'),
+            )
+        );
+        return $list;
     }
 
     /**
@@ -227,7 +329,7 @@ final class Terranima_User_Admin
         }
 
         $status = isset($_POST['terranima_status']) ? sanitize_key(wp_unslash($_POST['terranima_status'])) : 'none';
-        if (!in_array($status, array('none', 'familia', 'cliente', 'educador', 'nutricionista'), true)) {
+        if (!in_array($status, array('none', 'familia', 'cliente', 'educador', 'nutricionista', 'psicologa'), true)) {
             $status = 'none';
         }
         if ($status === 'cliente') {
@@ -260,11 +362,13 @@ final class Terranima_User_Admin
         if ($status === 'familia' && class_exists('Terranima_Asignaciones')) {
             $educador_posted = isset($_POST['terranima_educador_id']) ? (int) wp_unslash($_POST['terranima_educador_id']) : 0;
             $nutri_posted = isset($_POST['terranima_nutricionista_id']) ? (int) wp_unslash($_POST['terranima_nutricionista_id']) : 0;
+            $psicologa_posted = isset($_POST['terranima_psicologa_id']) ? (int) wp_unslash($_POST['terranima_psicologa_id']) : 0;
             $current = Terranima_Asignaciones::get_ids($user_id);
 
             $educador = $educador_posted > 0 ? $educador_posted : $current['educador'];
             $nutri = $nutri_posted > 0 ? $nutri_posted : $current['nutricionista'];
-            Terranima_Asignaciones::set_for_familia($user_id, $educador, $nutri);
+            $psicologa = $psicologa_posted > 0 ? $psicologa_posted : $current['psicologa'];
+            Terranima_Asignaciones::set_for_familia($user_id, $educador, $nutri, $psicologa);
             Terranima_Asignaciones::ensure_for_familia($user_id, true);
         } elseif (class_exists('Terranima_Asignaciones')) {
             Terranima_Asignaciones::clear_for_familia($user_id);
@@ -273,18 +377,20 @@ final class Terranima_User_Admin
 
     /**
      * @param WP_User $user
-     * @param string  $status none|familia|educador|nutricionista
+     * @param string  $status none|familia|educador|nutricionista|psicologa
      */
     public static function apply_status($user, $status)
     {
         self::clear_terranima_roles($user);
 
-        if ($status === 'educador' || $status === 'nutricionista') {
+        if ($status === 'educador' || $status === 'nutricionista' || $status === 'psicologa') {
             $user->add_role(Terranima_Roles::ROLE_PROFESIONAL);
             if ($status === 'educador') {
                 $user->add_role(Terranima_Roles::ROLE_EDUCADOR);
             } elseif ($status === 'nutricionista') {
                 $user->add_role(Terranima_Roles::ROLE_NUTRICIONISTA);
+            } elseif ($status === 'psicologa') {
+                $user->add_role(Terranima_Roles::ROLE_PSICOLOGA);
             }
             update_user_meta($user->ID, Terranima_Roles::META_TIPO, Terranima_Roles::TIPO_PROFESIONAL);
             $esp = Terranima_Roles::especialidad_para_status($status);
@@ -345,7 +451,7 @@ final class Terranima_User_Admin
 
     /**
      * @param WP_User $user
-     * @return string none|familia|educador|nutricionista
+     * @return string none|familia|educador|nutricionista|psicologa
      */
     public static function status_from_meta($user)
     {
@@ -359,6 +465,9 @@ final class Terranima_User_Admin
             if ($esp === 'nutricion') {
                 return 'nutricionista';
             }
+            if ($esp === 'psicologia') {
+                return 'psicologa';
+            }
             return 'educador';
         }
         return 'none';
@@ -366,13 +475,16 @@ final class Terranima_User_Admin
 
     /**
      * @param WP_User $user
-     * @return string none|familia|educador|nutricionista
+     * @return string none|familia|educador|nutricionista|psicologa
      */
     public static function current_status($user)
     {
         $roles = (array) $user->roles;
         $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
 
+        if (in_array(Terranima_Roles::ROLE_PSICOLOGA, $roles, true)) {
+            return 'psicologa';
+        }
         if (in_array(Terranima_Roles::ROLE_NUTRICIONISTA, $roles, true)) {
             return 'nutricionista';
         }
@@ -382,6 +494,9 @@ final class Terranima_User_Admin
         if (in_array(Terranima_Roles::ROLE_PROFESIONAL, $roles, true)) {
             if ($esp === 'nutricion') {
                 return 'nutricionista';
+            }
+            if ($esp === 'psicologia') {
+                return 'psicologa';
             }
             return 'educador';
         }
@@ -433,6 +548,7 @@ final class Terranima_User_Admin
             'familia'       => __('Familia', 'terranima-profile'),
             'educador'      => __('Educador', 'terranima-profile'),
             'nutricionista' => __('Nutricionista', 'terranima-profile'),
+            'psicologa'     => __('Psicóloga', 'terranima-profile'),
         );
         $status = self::current_status($user);
         if (isset($labels[$status])) {

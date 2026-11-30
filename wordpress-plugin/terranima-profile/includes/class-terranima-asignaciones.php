@@ -1,6 +1,6 @@
 <?php
 /**
- * Asignación de educador + nutricionista a cada familia (1 de cada, aleatorio al alta).
+ * Asignación de educadora, nutricionista y psicóloga a cada familia (1 de cada, aleatorio al alta).
  *
  * @package Terranima_Profile
  */
@@ -14,18 +14,19 @@ final class Terranima_Asignaciones
     /**
      * @param int  $familia_id
      * @param bool $only_fill_missing Si true, no sustituye IDs ya guardados.
-     * @return array{educador: int, nutricionista: int}
+     * @return array{educador: int, nutricionista: int, psicologa: int}
      */
     public static function ensure_for_familia($familia_id, $only_fill_missing = true)
     {
         $familia_id = (int) $familia_id;
         if ($familia_id <= 0) {
-            return array('educador' => 0, 'nutricionista' => 0);
+            return array('educador' => 0, 'nutricionista' => 0, 'psicologa' => 0);
         }
 
         $current = self::get_ids($familia_id);
         $educador = $current['educador'];
         $nutri = $current['nutricionista'];
+        $psicologa = $current['psicologa'];
 
         if (!$only_fill_missing || $educador <= 0 || !self::is_active_profesional($educador, 'educacion_canina')) {
             $educador = self::pick_random_profesional('educacion_canina');
@@ -45,18 +46,25 @@ final class Terranima_Asignaciones
             }
         }
 
-        return array(
-            'educador'       => (int) get_user_meta($familia_id, Terranima_Roles::META_EDUCADOR_ID, true),
-            'nutricionista'  => (int) get_user_meta($familia_id, Terranima_Roles::META_NUTRICIONISTA_ID, true),
-        );
+        if (!$only_fill_missing || $psicologa <= 0 || !self::is_active_profesional($psicologa, 'psicologia')) {
+            $psicologa = self::pick_random_profesional('psicologia');
+            if ($psicologa > 0) {
+                update_user_meta($familia_id, Terranima_Roles::META_PSICOLOGA_ID, $psicologa);
+            } else {
+                delete_user_meta($familia_id, Terranima_Roles::META_PSICOLOGA_ID);
+            }
+        }
+
+        return self::get_ids($familia_id);
     }
 
     /**
-     * @param int $familia_id
-     * @param int $educador_id
-     * @param int $nutricionista_id
+     * @param int      $familia_id
+     * @param int      $educador_id
+     * @param int      $nutricionista_id
+     * @param int|null $psicologa_id Null no toca la asignación ya guardada.
      */
-    public static function set_for_familia($familia_id, $educador_id, $nutricionista_id)
+    public static function set_for_familia($familia_id, $educador_id, $nutricionista_id, $psicologa_id = null)
     {
         $familia_id = (int) $familia_id;
         if ($familia_id <= 0) {
@@ -65,6 +73,7 @@ final class Terranima_Asignaciones
 
         $educador_id = (int) $educador_id;
         $nutricionista_id = (int) $nutricionista_id;
+        $psicologa_id = $psicologa_id === null ? null : (int) $psicologa_id;
 
         if ($educador_id > 0 && self::is_active_profesional($educador_id, 'educacion_canina')) {
             update_user_meta($familia_id, Terranima_Roles::META_EDUCADOR_ID, $educador_id);
@@ -76,6 +85,15 @@ final class Terranima_Asignaciones
             update_user_meta($familia_id, Terranima_Roles::META_NUTRICIONISTA_ID, $nutricionista_id);
         } elseif ($nutricionista_id <= 0) {
             delete_user_meta($familia_id, Terranima_Roles::META_NUTRICIONISTA_ID);
+        }
+
+        if ($psicologa_id === null) {
+            return;
+        }
+        if ($psicologa_id > 0 && self::is_active_profesional($psicologa_id, 'psicologia')) {
+            update_user_meta($familia_id, Terranima_Roles::META_PSICOLOGA_ID, $psicologa_id);
+        } elseif ($psicologa_id <= 0) {
+            delete_user_meta($familia_id, Terranima_Roles::META_PSICOLOGA_ID);
         }
     }
 
@@ -90,11 +108,12 @@ final class Terranima_Asignaciones
         }
         delete_user_meta($familia_id, Terranima_Roles::META_EDUCADOR_ID);
         delete_user_meta($familia_id, Terranima_Roles::META_NUTRICIONISTA_ID);
+        delete_user_meta($familia_id, Terranima_Roles::META_PSICOLOGA_ID);
     }
 
     /**
      * @param int $familia_id
-     * @return array{educador: int, nutricionista: int}
+     * @return array{educador: int, nutricionista: int, psicologa: int}
      */
     public static function get_ids($familia_id)
     {
@@ -102,11 +121,12 @@ final class Terranima_Asignaciones
         return array(
             'educador'      => (int) get_user_meta($familia_id, Terranima_Roles::META_EDUCADOR_ID, true),
             'nutricionista' => (int) get_user_meta($familia_id, Terranima_Roles::META_NUTRICIONISTA_ID, true),
+            'psicologa'     => (int) get_user_meta($familia_id, Terranima_Roles::META_PSICOLOGA_ID, true),
         );
     }
 
     /**
-     * Equipo de seguimiento de una familia (máx. 1 educador + 1 nutricionista).
+     * Equipo de seguimiento de una familia (educadora, nutricionista y psicóloga).
      *
      * @param int $familia_id
      * @return array<int, array<string, mixed>>
@@ -117,7 +137,7 @@ final class Terranima_Asignaciones
         $ids = self::get_ids($familia_id);
         $out = array();
 
-        foreach (array($ids['educador'], $ids['nutricionista']) as $uid) {
+        foreach (array($ids['educador'], $ids['nutricionista'], $ids['psicologa']) as $uid) {
             if ($uid <= 0) {
                 continue;
             }
@@ -162,6 +182,8 @@ final class Terranima_Asignaciones
             $meta_key = Terranima_Roles::META_EDUCADOR_ID;
         } elseif ($esp === 'nutricion') {
             $meta_key = Terranima_Roles::META_NUTRICIONISTA_ID;
+        } elseif ($esp === 'psicologia') {
+            $meta_key = Terranima_Roles::META_PSICOLOGA_ID;
         }
         if ($meta_key === '') {
             return array();
@@ -201,7 +223,9 @@ final class Terranima_Asignaciones
         }
         self::ensure_for_familia($familia_id, true);
         $ids = self::get_ids($familia_id);
-        return $profesional_id === $ids['educador'] || $profesional_id === $ids['nutricionista'];
+        return $profesional_id === $ids['educador']
+            || $profesional_id === $ids['nutricionista']
+            || $profesional_id === $ids['psicologa'];
     }
 
     /**
@@ -225,6 +249,9 @@ final class Terranima_Asignaciones
         }
         if ($especialidad_slug === 'nutricion') {
             return $ids['nutricionista'];
+        }
+        if ($especialidad_slug === 'psicologia') {
+            return $ids['psicologa'];
         }
         return 0;
     }
@@ -253,7 +280,7 @@ final class Terranima_Asignaciones
     }
 
     /**
-     * Rellena educador/nutricionista en familias que aún no los tienen.
+     * Rellena educadora, nutricionista y psicóloga en familias que aún no las tienen.
      */
     public static function backfill_missing()
     {

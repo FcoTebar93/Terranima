@@ -825,7 +825,7 @@ final class Terranima_REST
         $me = (int) $user->ID;
         $tipo = Terranima_Auth::get_tipo($user);
 
-        // Familias (urgencias): solo su educador + nutricionista asignados.
+        // Familias (urgencias): educadora, nutricionista y psicóloga asignadas.
         if ($tipo === Terranima_Roles::TIPO_FAMILIA) {
             Terranima_Asignaciones::ensure_for_familia($me, true);
             return rest_ensure_response(Terranima_Asignaciones::get_equipo($me));

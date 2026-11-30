@@ -15,6 +15,7 @@ final class Terranima_Roles
     public const ROLE_PROFESIONAL = 'terranima_profesional';
     public const ROLE_EDUCADOR = 'terranima_educador';
     public const ROLE_NUTRICIONISTA = 'terranima_nutricionista';
+    public const ROLE_PSICOLOGA = 'terranima_psicologa';
 
     public const CAP_ACCESS = 'terranima_access';
     public const CAP_FAMILIA = 'terranima_familia';
@@ -40,6 +41,8 @@ final class Terranima_Roles
     public const META_EDUCADOR_ID = 'terranima_educador_id';
     /** Nutricionista asignado a la familia (user_id). */
     public const META_NUTRICIONISTA_ID = 'terranima_nutricionista_id';
+    /** Psicóloga asignada a la familia (user_id). */
+    public const META_PSICOLOGA_ID = 'terranima_psicologa_id';
 
     /** tipo: 1 = familia, 2 = profesional */
     public const TIPO_FAMILIA = 1;
@@ -53,6 +56,7 @@ final class Terranima_Roles
         return array(
             'educacion_canina' => 'Educación canina',
             'nutricion'        => 'Nutrición',
+            'psicologia'       => 'Psicología',
         );
     }
 
@@ -67,6 +71,7 @@ final class Terranima_Roles
             self::ROLE_FAMILIA        => __('Familia', 'terranima-profile'),
             self::ROLE_EDUCADOR       => __('Educador', 'terranima-profile'),
             self::ROLE_NUTRICIONISTA  => __('Nutricionista', 'terranima-profile'),
+            self::ROLE_PSICOLOGA      => __('Psicóloga', 'terranima-profile'),
         );
     }
 
@@ -75,7 +80,7 @@ final class Terranima_Roles
      */
     public static function roles_profesional()
     {
-        return array(self::ROLE_PROFESIONAL, self::ROLE_EDUCADOR, self::ROLE_NUTRICIONISTA);
+        return array(self::ROLE_PROFESIONAL, self::ROLE_EDUCADOR, self::ROLE_NUTRICIONISTA, self::ROLE_PSICOLOGA);
     }
 
     /**
@@ -124,7 +129,7 @@ final class Terranima_Roles
     }
 
     /**
-     * @param string $status familia|educador|nutricionista
+     * @param string $status familia|educador|nutricionista|psicologa
      * @return string especialidad slug o vacío
      */
     public static function especialidad_para_status($status)
@@ -135,12 +140,15 @@ final class Terranima_Roles
         if ($status === 'nutricionista') {
             return 'nutricion';
         }
+        if ($status === 'psicologa') {
+            return 'psicologia';
+        }
         return '';
     }
 
     /**
      * @param string $role slug WP
-     * @return string none|familia|educador|nutricionista
+     * @return string none|familia|educador|nutricionista|psicologa
      */
     public static function status_para_rol($role)
     {
@@ -152,6 +160,9 @@ final class Terranima_Roles
         }
         if ($role === self::ROLE_NUTRICIONISTA) {
             return 'nutricionista';
+        }
+        if ($role === self::ROLE_PSICOLOGA) {
+            return 'psicologa';
         }
         if ($role === self::ROLE_PROFESIONAL) {
             return 'educador';
@@ -207,9 +218,16 @@ final class Terranima_Roles
             $caps_profesional
         );
 
+        add_role(
+            self::ROLE_PSICOLOGA,
+            __('Psicóloga', 'terranima-profile'),
+            $caps_profesional
+        );
+
         self::set_role_display_name(self::ROLE_FAMILIA, __('Familia', 'terranima-profile'));
         self::set_role_display_name(self::ROLE_EDUCADOR, __('Educador', 'terranima-profile'));
         self::set_role_display_name(self::ROLE_NUTRICIONISTA, __('Nutricionista', 'terranima-profile'));
+        self::set_role_display_name(self::ROLE_PSICOLOGA, __('Psicóloga', 'terranima-profile'));
 
         // Por si los roles ya existían: asegurar capabilities.
         foreach (array(self::ROLE_FAMILIA) as $slug) {
@@ -249,6 +267,7 @@ final class Terranima_Roles
         remove_role(self::ROLE_PROFESIONAL);
         remove_role(self::ROLE_EDUCADOR);
         remove_role(self::ROLE_NUTRICIONISTA);
+        remove_role(self::ROLE_PSICOLOGA);
 
         $admin = get_role('administrator');
         if (!$admin) {

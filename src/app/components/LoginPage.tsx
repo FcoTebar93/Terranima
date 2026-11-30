@@ -72,6 +72,15 @@ const cuentasDemo: CuentaDemo[] = [
     direccion: "",
     especialidad: "Nutrición",
   },
+  {
+    email: "clara@terranima.com",
+    password: "1234",
+    name: "Clara Rius",
+    tipo: TIPO_PROFESIONAL,
+    numeroSocio: "",
+    direccion: "",
+    especialidad: "Psicología",
+  },
 ];
 
 interface LoginPageProps {
@@ -282,6 +291,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 <p>Familia · carlos@ejemplo.com</p>
                 <p>Educación · laura@terranima.com</p>
                 <p>Nutrición · noelia@terranima.com</p>
+                <p>Psicología · clara@terranima.com</p>
               </div>
             </div>
           )}

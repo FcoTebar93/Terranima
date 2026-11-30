@@ -24,6 +24,7 @@ export const brand = {
 export const especialidades = [
   "Educación canina",
   "Nutrición",
+  "Psicología",
 ] as const;
 
 export type Especialidad = (typeof especialidades)[number];
@@ -32,6 +33,7 @@ export type Especialidad = (typeof especialidades)[number];
 export const profesionalPorEspecialidad: Record<Especialidad, string> = {
   "Educación canina": "Educación canina",
   Nutrición: "Nutrición",
+  Psicología: "Psicología",
 };
 
 /** Citas que solo programa el profesional (el tutor las ve, no las pide). */

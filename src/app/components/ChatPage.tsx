@@ -72,6 +72,20 @@ const chatsIniciales: Chat[] = [
       { id: "3", texto: "Hola María. Revisando las notas de Luna, te proponemos ajustar la dieta hipoalergénica. ¿Te va bien hablarlo el 3 de septiembre?", autor: "profesional", hora: "08:45", fecha: "2026-07-27", leido: false },
     ],
   },
+  {
+    id: "3",
+    nombre: "Psicología",
+    subtitulo: "Chat familiar",
+    ambito: "familia",
+    animal: null,
+    familiaNombre: "Familia García López",
+    enLinea: true,
+    noLeidos: 0,
+    mensajes: [
+      { id: "1", texto: "Nos cuesta acompañar a Rocky cuando hay tormenta. ¿Podemos verlo en una cita individual?", autor: "cliente", hora: "18:10", fecha: "2026-07-25", leido: true },
+      { id: "2", texto: "Sí. Reservad una cita de Psicología y lo vemos con calma.", autor: "profesional", hora: "09:05", fecha: "2026-07-27", leido: true },
+    ],
+  },
 ];
 
 function mapApiChat(c: ApiChat, keepMensajes = false): Chat {

@@ -113,6 +113,27 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
     ],
   };
 
+  if (especialidad === "Psicología") {
+    return [
+      {
+        id: "p3",
+        familiaId: f1.id,
+        familiaNombre: f1.nombre,
+        tutor: f1.tutor,
+        direccion: f1.direccion,
+        ambito: "familia",
+        kind: "cliente",
+        animal: null,
+        noLeidos: 1,
+        mensajes: [
+          { id: "1", texto: "Nos cuesta acompañar a Rocky cuando hay tormenta. ¿Podemos verlo en una cita individual?", autor: "cliente", hora: "18:10", fecha: "2026-07-25", leido: true },
+          { id: "2", texto: "Sí. Reservad una cita de Psicología y lo vemos con calma, sin mezclarlo con la sesión de educación.", autor: "profesional", hora: "09:05", fecha: "2026-07-27", leido: false, mio: true },
+        ],
+      },
+      equipo,
+    ];
+  }
+
   if (especialidad === "Educación canina") {
     return [
       {
