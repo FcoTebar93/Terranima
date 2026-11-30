@@ -455,7 +455,9 @@ final class Terranima_REST
     }
 
     /**
-     * Lista citas del usuario actual (familia propias / profesional por especialidad).
+     * Lista citas del usuario actual.
+     * La familia ve las suyas. El educador ve todas las de sus familias.
+     * El resto de profesionales solo ve las de su especialidad.
      *
      * @return WP_REST_Response|WP_Error
      */
@@ -472,8 +474,11 @@ final class Terranima_REST
             if ($esp === '') {
                 return rest_ensure_response(array());
             }
-            $args['especialidad'] = $esp;
             $args['familia_user_ids'] = Terranima_Asignaciones::familia_ids_for_profesional($user);
+            $es_educador = in_array(Terranima_Roles::ROLE_EDUCADOR, (array) $user->roles, true);
+            if (!$es_educador) {
+                $args['especialidad'] = $esp;
+            }
         } else {
             $args['familia_user_id'] = (int) $user->ID;
         }

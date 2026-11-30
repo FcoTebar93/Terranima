@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, X, ChevronDown, MapPin, Plus } from "lucide-react";
 import { brand, Especialidad, animalCompatibleConEspecialidad, esCitaSoloProfesional } from "../brand";
+import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { citasDemoIniciales, CitaDemo, familiasDemo } from "../demoData";
 import {
   createCita,
@@ -48,17 +49,15 @@ const estadoStyle: Record<string, { bg: string; color: string; label: string }> 
   completada: { bg: brand.azulNocheSoft, color: brand.azulNoche, label: "Completada" },
 };
 
-function hoyIso() {
-  const d = new Date();
-  return d.toISOString().slice(0, 10);
-}
-
 export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountChange, focus }: ProfCitasPageProps) {
   const wpMode = isWpEmbedded();
   const [tab, setTab] = useState<"pendientes" | "agenda" | "nueva">(focus?.openCreate ? "nueva" : "pendientes");
-  const [citas, setCitas] = useState<ApiCita[]>(() =>
-    wpMode ? [] : citasDemoIniciales.filter(c => c.profesional === especialidad)
-  );
+  const veAcompanamiento = especialidad === "Educación canina";
+  const [citas, setCitas] = useState<ApiCita[]>(() => {
+    if (wpMode) return [];
+    if (especialidad === "Educación canina") return citasDemoIniciales;
+    return citasDemoIniciales.filter(c => c.profesional === especialidad);
+  });
   const [familias, setFamilias] = useState<FamiliaOption[]>(() =>
     wpMode
       ? []
@@ -85,7 +84,8 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     notas: "",
   });
 
-  const hoy = wpMode ? hoyIso() : "2026-07-27";
+  const hoy = wpMode ? fechaLocalIso() : "2026-07-27";
+  const maxFecha = sumarDiasIso(hoy, 30);
 
   useEffect(() => {
     if (!wpMode) return;
@@ -149,9 +149,9 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
   }, [wpMode, form.familiaId]);
 
   const mias = useMemo(() => {
-    if (wpMode) return citas;
+    if (wpMode || veAcompanamiento) return citas;
     return citas.filter(c => c.profesional === especialidad);
-  }, [citas, especialidad, wpMode]);
+  }, [citas, especialidad, wpMode, veAcompanamiento]);
 
   const pendientes = mias
     .filter(c => c.estado === "pendiente")
@@ -160,9 +160,11 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     .filter(c => c.fecha >= hoy && c.estado === "confirmada")
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora.localeCompare(b.hora));
 
+  const pendientesPropias = pendientes.filter(c => c.profesional === especialidad);
+
   useEffect(() => {
-    onPendingCountChange?.(pendientes.length);
-  }, [pendientes.length, onPendingCountChange]);
+    onPendingCountChange?.(pendientesPropias.length);
+  }, [pendientesPropias.length, onPendingCountChange]);
 
   const setEstado = async (id: string, estado: CitaDemo["estado"]) => {
     setSavingId(id);
@@ -219,6 +221,10 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     e.preventDefault();
     const fam = familias.find(f => f.id === form.familiaId) ?? familias[0];
     if (!fam || !form.fecha || !form.hora) return;
+    if (!citaDentroDeHorizonte(form.fecha, hoy)) {
+      setError("La cita tiene que ser entre hoy y los próximos 30 días.");
+      return;
+    }
     if (sesionesRestantes === 0) {
       setError("Esta familia no tiene sesiones disponibles en el bono.");
       return;
@@ -305,6 +311,14 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
               <span className="text-xs px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: st.bg, color: st.color }}>
                 {st.label}
               </span>
+              {cita.profesional !== especialidad && (
+                <span
+                  className="text-xs px-1.5 py-0.5 rounded flex-shrink-0"
+                  style={{ background: brand.crema, color: brand.carbonMuted, border: `1px solid ${brand.border}` }}
+                >
+                  {cita.profesional}
+                </span>
+              )}
               {cita.soloProfesional && (
                 <span
                   className="text-xs px-1.5 py-0.5 rounded flex-shrink-0"
@@ -354,7 +368,12 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 <p className="text-sm" style={{ color: brand.carbon }}>{cita.notas}</p>
               </div>
             )}
-            {showActions && cita.estado === "pendiente" && (
+            {showActions && cita.estado === "pendiente" && cita.profesional !== especialidad && (
+              <p className="text-xs pt-1" style={{ color: brand.carbonMuted }}>
+                La gestiona {cita.profesional}. Puedes consultarla.
+              </p>
+            )}
+            {showActions && cita.estado === "pendiente" && cita.profesional === especialidad && (
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
@@ -389,6 +408,11 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
         <p className="text-sm mt-1" style={{ color: brand.carbonMuted }}>
           {profesionalNombre} · {especialidad}
         </p>
+        {veAcompanamiento && (
+          <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
+            También ves las citas de las otras profesionales de tus familias. Aceptar y rechazar solo las de educación canina.
+          </p>
+        )}
       </div>
 
       {error && (
@@ -574,10 +598,14 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                     value={form.fecha}
                     onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
                     min={hoy}
+                    max={maxFecha}
                     required
                     className="w-full px-3 py-2 rounded text-sm outline-none"
                     style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
                   />
+                  <p className="text-xs" style={{ color: brand.carbonMuted }}>
+                    Hasta un mes vista ({formatFecha(maxFecha)}).
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium" style={{ color: brand.carbon }}>Hora</label>

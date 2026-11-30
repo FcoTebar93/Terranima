@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { Edit2, Check, X, Camera } from "lucide-react";
 import { brand, UserRole, especiesAnimal } from "../brand";
+import { formatPeso, pesoNumero } from "../format";
 import { fetchAnimales, updateAnimal, TerranimaApiError, type ApiAnimal } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
 
@@ -154,13 +155,14 @@ export function PerfilPage({ role = "tutor" }: PerfilPageProps) {
   const startEdit = (campo: Campo) => {
     if (!animal || !puedeEditar(campo.key)) return;
     setEditando(campo.key);
-    setValorEdit(String(animal[campo.key] ?? ""));
+    const actual = String(animal[campo.key] ?? "");
+    setValorEdit(campo.key === "peso" ? pesoNumero(actual) : actual);
   };
 
   const saveEdit = async () => {
     if (!editando || !animal) return;
     const campo = editando;
-    const valor = valorEdit;
+    const valor = campo === "peso" ? pesoNumero(valorEdit) : valorEdit;
     setAnimales(prev => prev.map(a => {
       if (a.id !== animal.id) return a;
       return { ...a, [campo]: valor };
@@ -197,6 +199,7 @@ export function PerfilPage({ role = "tutor" }: PerfilPageProps) {
     const val = animal[campo.key];
     if (campo.key === "fechaNacimiento") return formatFecha(String(val));
     if (campo.key === "sexo") return (val as string) === "macho" ? "Macho" : "Hembra";
+    if (campo.key === "peso") return formatPeso(String(val ?? "")) || "—";
     return String(val ?? "");
   };
 
@@ -320,7 +323,7 @@ export function PerfilPage({ role = "tutor" }: PerfilPageProps) {
           <div className="text-right hidden sm:block">
             <p className="text-xs" style={{ color: brand.carbonMuted }}>Peso actual</p>
             <p className="text-xl font-semibold mt-0.5 font-display" style={{ color: brand.azulNoche }}>
-              {animal.peso}
+              {formatPeso(animal.peso) || "—"}
             </p>
           </div>
         </div>
@@ -373,14 +376,20 @@ export function PerfilPage({ role = "tutor" }: PerfilPageProps) {
                           ))}
                         </select>
                       ) : (
-                        <input
-                          type={campo.key === "fechaNacimiento" ? "date" : "text"}
-                          className="flex-1 px-2 py-1.5 rounded text-sm outline-none"
-                          style={{ background: brand.crema, border: `1px solid ${brand.mostaza}`, color: brand.carbon }}
-                          value={valorEdit}
-                          onChange={e => setValorEdit(e.target.value)}
-                          autoFocus
-                        />
+                        <>
+                          <input
+                            type={campo.key === "fechaNacimiento" ? "date" : "text"}
+                            inputMode={campo.key === "peso" ? "decimal" : undefined}
+                            className="flex-1 px-2 py-1.5 rounded text-sm outline-none"
+                            style={{ background: brand.crema, border: `1px solid ${brand.mostaza}`, color: brand.carbon }}
+                            value={valorEdit}
+                            onChange={e => setValorEdit(e.target.value)}
+                            autoFocus
+                          />
+                          {campo.key === "peso" && (
+                            <span className="text-sm flex-shrink-0 mt-1" style={{ color: brand.carbonMuted }}>kg</span>
+                          )}
+                        </>
                       )}
                       <button
                         onClick={saveEdit}

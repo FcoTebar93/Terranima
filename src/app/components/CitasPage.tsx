@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, Plus, ChevronDown, Check } from "lucide-react";
 import { brand, especialidades, profesionalPorEspecialidad, Especialidad, animalCompatibleConEspecialidad } from "../brand";
 import { createCita, fetchCitas, fetchAnimales, fetchPlanes, TerranimaApiError } from "../api/terranima";
+import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { isWpEmbedded } from "../wpConfig";
 
 interface Cita {
@@ -41,10 +42,6 @@ function formatFecha(dateStr: string) {
   return d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 
-function hoyIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export function CitasPage() {
   const wpMode = isWpEmbedded();
   const [tab, setTab] = useState<"proximas" | "nueva">("proximas");
@@ -61,7 +58,8 @@ export function CitasPage() {
   ]);
   const [sesionesRestantes, setSesionesRestantes] = useState<number | null>(wpMode ? null : 6);
 
-  const hoy = hoyIso();
+  const hoy = fechaLocalIso();
+  const maxFecha = sumarDiasIso(hoy, 30);
   const proximas = citas
     .filter(
       c => c.fecha >= hoy && c.estado !== "cancelada" && c.estado !== "completada" && c.estado !== "rechazada"
@@ -122,6 +120,10 @@ export function CitasPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.tipo) return;
+    if (!citaDentroDeHorizonte(form.fecha, hoy)) {
+      setError("La cita tiene que ser entre hoy y los próximos 30 días.");
+      return;
+    }
     if (sesionesRestantes === 0) {
       setError("No te quedan sesiones en el bono.");
       return;
@@ -392,10 +394,14 @@ export function CitasPage() {
                     value={form.fecha}
                     onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
                     min={hoy}
+                    max={maxFecha}
                     required
                     className="w-full px-3 py-2 rounded text-sm outline-none"
                     style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
                   />
+                  <p className="text-xs" style={{ color: brand.carbonMuted }}>
+                    Hasta un mes vista ({formatFecha(maxFecha)}).
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium" style={{ color: brand.carbon }}>Hora</label>

@@ -189,13 +189,27 @@ final class Terranima_Citas
             return new WP_Error('terranima_cita_invalid', __('Faltan fecha, hora o especialidad.', 'terranima-profile'), array('status' => 400));
         }
 
+        if (!in_array($estado, self::ESTADOS, true)) {
+            $estado = 'pendiente';
+        }
+
+        $hoy = current_time('Y-m-d');
+        $tz = wp_timezone();
+        $inicio = date_create_immutable($hoy . ' 12:00:00', $tz);
+        $limite = $inicio ? $inicio->modify('+30 days')->format('Y-m-d') : $hoy;
+        $fecha_ok = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha);
+        $pasada_de_historial = $fecha_ok && $fecha < $hoy && $estado === 'completada';
+        if (!$fecha_ok || $fecha > $limite || ($fecha < $hoy && !$pasada_de_historial)) {
+            return new WP_Error(
+                'terranima_cita_fecha',
+                __('La cita tiene que ser entre hoy y los próximos 30 días.', 'terranima-profile'),
+                array('status' => 400)
+            );
+        }
+
         $familia_user = get_user_by('id', $familia_id);
         if (!$familia_user || Terranima_Auth::get_tipo($familia_user) !== Terranima_Roles::TIPO_FAMILIA) {
             return new WP_Error('terranima_cita_familia', __('La familia indicada no es válida.', 'terranima-profile'), array('status' => 400));
-        }
-
-        if (!in_array($estado, self::ESTADOS, true)) {
-            $estado = 'pendiente';
         }
 
         $plan_id = Terranima_Planes::ensure_for_familia($familia_id);

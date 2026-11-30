@@ -4,6 +4,7 @@ import {
   Plus, Search, Trash2, Users, X,
 } from "lucide-react";
 import { brand, Especialidad, especiesAnimal } from "../brand";
+import { formatPeso, pesoNumero } from "../format";
 import { familiasDemo, type AnimalFicha, type FamiliaDemo, type ProfesionalEquipo } from "../demoData";
 import {
   createAnimal,
@@ -193,12 +194,14 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
   const startEdit = (key: keyof AnimalFicha) => {
     if (!animal || key === "notasTutor") return;
     setEditando(key);
-    setValorEdit(String(animal[key] ?? ""));
+    const actual = String(animal[key] ?? "");
+    setValorEdit(key === "peso" ? pesoNumero(actual) : actual);
   };
 
   const saveEdit = async () => {
     if (!editando || !animal || !caso) return;
-    const patch: Partial<AnimalFicha> = { [editando]: valorEdit };
+    const valor = editando === "peso" ? pesoNumero(valorEdit) : valorEdit;
+    const patch: Partial<AnimalFicha> = { [editando]: valor };
     if (editando === "fechaNacimiento") patch.edad = edadFrom(valorEdit);
     if (editando === "sexo") patch.sexo = valorEdit === "macho" ? "macho" : "hembra";
     setEditando(null);
@@ -240,6 +243,7 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
       ...nuevo,
       nombre: nuevo.nombre.trim(),
       edad: edadFrom(nuevo.fechaNacimiento),
+      peso: pesoNumero(nuevo.peso),
     };
     try {
       if (wpMode) {
@@ -452,7 +456,7 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                 { key: "raza" as const, label: "Raza", tipo: "text" },
                 { key: "sexo" as const, label: "Sexo", tipo: "select", opciones: ["macho", "hembra"] },
                 { key: "color" as const, label: "Color / capa", tipo: "text" },
-                { key: "peso" as const, label: "Peso", tipo: "text" },
+                { key: "peso" as const, label: "Peso (kg)", tipo: "text" },
                 { key: "fechaNacimiento" as const, label: "Nacimiento", tipo: "date" },
               ]).map(campo => (
                 <label key={campo.key} className="text-xs space-y-1" style={{ color: brand.carbonMuted }}>
@@ -468,6 +472,18 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                         <option key={o} value={o}>{o === "macho" ? "Macho" : o === "hembra" ? "Hembra" : o}</option>
                       ))}
                     </select>
+                  ) : campo.key === "peso" ? (
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="flex-1 px-2 py-2 rounded text-sm outline-none"
+                        style={{ background: brand.crema, border: `1px solid ${brand.border}`, color: brand.carbon }}
+                        value={String(nuevo.peso ?? "")}
+                        onChange={e => setNuevo(n => ({ ...n, peso: e.target.value }))}
+                      />
+                      <span className="text-sm" style={{ color: brand.carbon }}>kg</span>
+                    </span>
                   ) : (
                     <input
                       type={campo.tipo === "date" ? "date" : "text"}
@@ -564,7 +580,7 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
               </div>
               <div className="text-right hidden sm:block">
                 <p className="text-xs" style={{ color: brand.carbonMuted }}>Peso</p>
-                <p className="text-xl font-semibold font-display" style={{ color: brand.azulNoche }}>{animal.peso}</p>
+                <p className="text-xl font-semibold font-display" style={{ color: brand.azulNoche }}>{formatPeso(animal.peso) || "—"}</p>
               </div>
               <button
                 type="button"
@@ -584,7 +600,7 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                 { label: "Raza", key: "raza" as const, tipo: "text" as const },
                 { label: "Sexo", key: "sexo" as const, tipo: "select" as const, opciones: ["macho", "hembra"] },
                 { label: "Color / capa", key: "color" as const, tipo: "text" as const },
-                { label: "Peso", key: "peso" as const, tipo: "text" as const },
+                { label: "Peso (kg)", key: "peso" as const, tipo: "text" as const },
                 { label: "Nacimiento", key: "fechaNacimiento" as const, tipo: "date" as const },
                 { label: "Notas del equipo", key: "notasProfesional" as const, tipo: "textarea" as const },
                 { label: "Notas de tutor/a", key: "notasTutor" as const, tipo: "textarea" as const, soloLectura: true },
@@ -595,7 +611,9 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                   ? formatFecha(String(raw || ""))
                   : campo.key === "sexo"
                     ? (raw === "macho" ? "Macho" : "Hembra")
-                    : (String(raw || "") || "—");
+                    : campo.key === "peso"
+                      ? (formatPeso(String(raw || "")) || "—")
+                      : (String(raw || "") || "—");
                 const isNotas = campo.tipo === "textarea";
                 const soloLectura = "soloLectura" in campo && campo.soloLectura;
                 return (
@@ -627,14 +645,20 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                               ))}
                             </select>
                           ) : (
-                            <input
-                              type={campo.tipo === "date" ? "date" : "text"}
-                              className="flex-1 px-2 py-1.5 rounded text-sm outline-none"
-                              style={{ background: brand.crema, border: `1px solid ${brand.mostaza}`, color: brand.carbon }}
-                              value={valorEdit}
-                              onChange={e => setValorEdit(e.target.value)}
-                              autoFocus
-                            />
+                            <>
+                              <input
+                                type={campo.tipo === "date" ? "date" : "text"}
+                                inputMode={campo.key === "peso" ? "decimal" : undefined}
+                                className="flex-1 px-2 py-1.5 rounded text-sm outline-none"
+                                style={{ background: brand.crema, border: `1px solid ${brand.mostaza}`, color: brand.carbon }}
+                                value={valorEdit}
+                                onChange={e => setValorEdit(e.target.value)}
+                                autoFocus
+                              />
+                              {campo.key === "peso" && (
+                                <span className="text-sm flex-shrink-0 mt-1" style={{ color: brand.carbonMuted }}>kg</span>
+                              )}
+                            </>
                           )}
                           <button
                             type="button"
