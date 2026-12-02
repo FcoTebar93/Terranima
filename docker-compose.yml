@@ -27,9 +27,16 @@ services:
       WORDPRESS_DB_PASSWORD: wordpress
       WORDPRESS_DB_NAME: wordpress
       WORDPRESS_DEBUG: 1
+      # Debug a log, no a pantalla (evita "headers already sent" por avisos de WP.org).
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_DEBUG_DISPLAY', false);
+        define('WP_DEBUG_LOG', true);
+        @ini_set('display_errors', 0);
     volumes:
       - terranima_wp:/var/www/html
+      # Desarrollo local: código del plugin en vivo desde el repo.
       - ./wordpress-plugin/terranima-profile:/var/www/html/wp-content/plugins/terranima-profile
+      - ./docker/mu-plugins:/var/www/html/wp-content/mu-plugins
       - ./docker/php-uploads.ini:/usr/local/etc/php/conf.d/uploads.ini
     depends_on:
       db:
