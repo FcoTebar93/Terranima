@@ -27,6 +27,65 @@ final class Terranima_User_Admin
         add_filter('manage_users_columns', array(__CLASS__, 'users_column'));
         add_filter('manage_users_custom_column', array(__CLASS__, 'users_column_content'), 10, 3);
         add_filter('manage_users_sortable_columns', array(__CLASS__, 'users_sortable'));
+        add_action('admin_notices', array(__CLASS__, 'dogcafe_admin_notices'));
+    }
+
+    /**
+     * Listado admin: quién está en qué grupo Dog Café.
+     */
+    public static function register_dogcafe_roster_menu()
+    {
+        add_submenu_page(
+            'terranima',
+            __('Grupos Dog Café', 'terranima-profile'),
+            __('Grupos Dog Café', 'terranima-profile'),
+            'manage_options',
+            'terranima-dogcafe',
+            array(__CLASS__, 'render_dogcafe_roster')
+        );
+    }
+
+    public static function render_dogcafe_roster()
+    {
+        if (!current_user_can('manage_options') || !class_exists('Terranima_Dogcafe')) {
+            return;
+        }
+        Terranima_Dogcafe::maybe_upgrade();
+        $grupos = Terranima_Dogcafe::grupos_con_ocupacion();
+        echo '<div class="wrap"><h1>' . esc_html__('Grupos Dog Café', 'terranima-profile') . '</h1>';
+        echo '<p>' . esc_html__('Asignación de familias a grupos de terapia grupal (máx. 15 por grupo). Sin control de asistencia.', 'terranima-profile') . '</p>';
+        echo '<table class="widefat striped"><thead><tr>';
+        echo '<th>' . esc_html__('Grupo', 'terranima-profile') . '</th>';
+        echo '<th>' . esc_html__('Ocupación', 'terranima-profile') . '</th>';
+        echo '<th>' . esc_html__('Familias', 'terranima-profile') . '</th>';
+        echo '</tr></thead><tbody>';
+        foreach ($grupos as $grupo) {
+            $nombres = array();
+            foreach ($grupo['familias'] as $f) {
+                $nombres[] = $f['nombre'];
+            }
+            echo '<tr>';
+            echo '<td><strong>' . esc_html($grupo['nombre']) . '</strong>';
+            if (!empty($grupo['nota'])) {
+                echo '<br><span style="color:#666;">' . esc_html($grupo['nota']) . '</span>';
+            }
+            echo '</td>';
+            echo '<td>' . esc_html($grupo['ocupacionLabel']) . '</td>';
+            echo '<td>' . ($nombres ? esc_html(implode(', ', $nombres)) : '—') . '</td>';
+            echo '</tr>';
+        }
+        echo '</tbody></table></div>';
+    }
+
+    public static function dogcafe_admin_notices()
+    {
+        $key = 'terranima_dogcafe_err_' . get_current_user_id();
+        $msg = get_transient($key);
+        if (!is_string($msg) || $msg === '') {
+            return;
+        }
+        delete_transient($key);
+        echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($msg) . '</p></div>';
     }
 
     /**
@@ -271,11 +330,17 @@ JS;
                         <option value=""><?php esc_html_e('— Sin grupo —', 'terranima-profile'); ?></option>
                         <?php foreach ($dogcafe_grupos as $grupo) : ?>
                             <option value="<?php echo esc_attr($grupo['id']); ?>" <?php selected($dogcafe_grupo, $grupo['id']); ?>>
-                                <?php echo esc_html($grupo['nombre'] . ' · ' . $grupo['etiqueta']); ?>
+                                <?php
+                                $label = $grupo['nombre'];
+                                if (!empty($grupo['nota'])) {
+                                    $label .= ' · ' . $grupo['nota'];
+                                }
+                                echo esc_html($label);
+                                ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <p class="description"><?php esc_html_e('Se asigna más adelante, cuando el equipo ya conoce a la familia. Vacío no apunta a ningún grupo y no se rellena solo.', 'terranima-profile'); ?></p>
+                    <p class="description"><?php esc_html_e('Máximo 15 familias por grupo. Se asigna tras la evaluación de educación canina. Vacío = pendiente de asignación.', 'terranima-profile'); ?></p>
                 </td>
             </tr>
             <tr class="terranima-solo-familia" style="<?php echo esc_attr($familia_display); ?>">
@@ -440,7 +505,14 @@ JS;
             Terranima_Asignaciones::ensure_for_familia($user_id, true);
             if (class_exists('Terranima_Dogcafe')) {
                 $grupo_posted = isset($_POST['terranima_dogcafe_grupo']) ? sanitize_key(wp_unslash($_POST['terranima_dogcafe_grupo'])) : '';
-                Terranima_Dogcafe::asignar_familia($user_id, $grupo_posted);
+                $asignado = Terranima_Dogcafe::asignar_familia($user_id, $grupo_posted);
+                if (is_wp_error($asignado)) {
+                    set_transient(
+                        'terranima_dogcafe_err_' . get_current_user_id(),
+                        $asignado->get_error_message(),
+                        45
+                    );
+                }
             }
         } elseif (class_exists('Terranima_Asignaciones')) {
             Terranima_Asignaciones::clear_for_familia($user_id);

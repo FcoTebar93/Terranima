@@ -198,10 +198,14 @@ export default function App() {
             onNavigate={s => setSection(s)}
             userName={user.name}
             numeroSocio={user.numeroSocio}
+            dogcafePendienteAsignacion={user.dogcafePendienteAsignacion}
+            dogcafeGrupoNombre={user.dogcafeGrupoNombre}
           />
         )}
         {!isProf && section === "perfil" && <PerfilPage role={user.role} />}
-        {!isProf && section === "citas" && <CitasPage />}
+        {!isProf && section === "citas" && (
+          <CitasPage dogcafePendienteAsignacion={user.dogcafePendienteAsignacion} />
+        )}
         {!isProf && section === "informes" && <InformesPage mode="familia" />}
         {!isProf && section === "chat" && (
           <ChatPage

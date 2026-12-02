@@ -40,6 +40,10 @@ final class Terranima_Activator
         if (class_exists('Terranima_Documentos')) {
             Terranima_Documentos::ensure_private_dir();
         }
+        if (class_exists('Terranima_Dogcafe')) {
+            Terranima_Dogcafe::maybe_upgrade();
+            Terranima_Dogcafe::schedule_cron();
+        }
     }
 
     /**
@@ -74,6 +78,9 @@ final class Terranima_Activator
 
     public static function deactivate()
     {
+        if (class_exists('Terranima_Dogcafe')) {
+            Terranima_Dogcafe::clear_cron();
+        }
         flush_rewrite_rules(false);
         // Roles, CPTs data y tablas se conservan al desactivar.
     }

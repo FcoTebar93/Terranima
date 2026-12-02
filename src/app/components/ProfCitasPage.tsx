@@ -5,13 +5,15 @@ import { citaDentroDeHorizonte, fechaLocalIso, sumarDiasIso } from "../format";
 import { citasDemoIniciales, CitaDemo, familiasDemo } from "../demoData";
 import {
   createCita,
-  createDogcafeGrupo,
-  deleteDogcafeGrupo,
+  createDogcafeSerie,
+  createDogcafeSesion,
   fetchCitas,
   fetchDogcafeGrupos,
+  fetchDogcafeSesiones,
   fetchFamilias,
   fetchPlanes,
   patchCita,
+  patchDogcafeSesion,
   restantesParaCita,
   textoCupo,
   patchCitaEstado,
@@ -20,6 +22,7 @@ import {
   type ApiFamilia,
   type ApiPlan,
   type DogcafeGrupo,
+  type DogcafeSesion,
 } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
 import type { ProfFocus } from "../profNav";
@@ -94,11 +97,14 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
   });
   const esPsicologa = especialidad === "Psicología";
   const [grupos, setGrupos] = useState<DogcafeGrupo[]>([]);
-  const [grupoForm, setGrupoForm] = useState({ nombre: "", ordinal: "1", weekday: "4", hora: "18:00" });
-  const [guardandoGrupo, setGuardandoGrupo] = useState(false);
+  const [sesionesDc, setSesionesDc] = useState<DogcafeSesion[]>([]);
+  const [sesionForm, setSesionForm] = useState({ grupoId: "a", fecha: "", hora: "18:00", cantidad: "12" });
+  const [guardandoDc, setGuardandoDc] = useState(false);
+  const [reproDc, setReproDc] = useState<{ id: number; fecha: string; hora: string } | null>(null);
 
   const hoy = wpMode ? fechaLocalIso() : "2026-07-27";
   const maxFecha = sumarDiasIso(hoy, 30);
+  const maxFechaDogcafe = sumarDiasIso(hoy, 365);
 
   useEffect(() => {
     if (!wpMode) return;
@@ -129,19 +135,26 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     };
   }, [wpMode, especialidad]);
 
+  const reloadDogcafe = async () => {
+    const [g, s] = await Promise.all([fetchDogcafeGrupos(), fetchDogcafeSesiones()]);
+    setGrupos(g);
+    setSesionesDc(s);
+    if (g.length && !g.some(x => x.id === sesionForm.grupoId)) {
+      setSesionForm(f => ({ ...f, grupoId: g[0].id }));
+    }
+  };
+
   useEffect(() => {
     if (!wpMode || !esPsicologa) return;
     let cancelled = false;
-    fetchDogcafeGrupos()
-      .then(list => {
-        if (!cancelled) setGrupos(list);
-      })
+    reloadDogcafe()
       .catch(err => {
         if (!cancelled) setError(err instanceof TerranimaApiError ? err.message : "No se pudieron cargar los grupos de Dog Café.");
       });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wpMode, esPsicologa]);
 
   useEffect(() => {
@@ -532,10 +545,54 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 </button>
               </div>
             )}
-            {cita.fija && cita.profesional === especialidad && (
-              <p className="text-xs pt-1" style={{ color: brand.carbonMuted }}>
-                Fecha fija del grupo. No se cambia ni se cancela desde aquí.
-              </p>
+            {cita.fija && cita.profesional === especialidad && cita.dogcafeSesionId && (
+              <div className="space-y-2 pt-1">
+                <p className="text-xs" style={{ color: brand.carbonMuted }}>
+                  Sesión de Dog Café del grupo. Las familias no pueden cambiarla. Si hay un imprevisto, reprograma a otro día del mismo mes.
+                </p>
+                {reproDc?.id === cita.dogcafeSesionId ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      value={reproDc.fecha}
+                      min={hoy}
+                      max={maxFechaDogcafe}
+                      onChange={e => setReproDc(r => r ? { ...r, fecha: e.target.value } : r)}
+                      className="px-3 py-2 rounded text-sm outline-none"
+                      style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                    />
+                    <select
+                      value={reproDc.hora}
+                      onChange={e => setReproDc(r => r ? { ...r, hora: e.target.value } : r)}
+                      className="px-3 py-2 rounded text-sm outline-none"
+                      style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                    >
+                      {horasGrupo.map(h => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={guardandoDc}
+                      onClick={() => void reprogramarDogcafe()}
+                      className="py-2 rounded text-sm font-semibold disabled:opacity-60"
+                      style={{ background: brand.mostaza, color: brand.carbon }}
+                    >
+                      Guardar nueva fecha
+                    </button>
+                    <button type="button" onClick={() => setReproDc(null)} className="py-2 rounded text-sm" style={{ color: brand.carbonMuted }}>
+                      Volver
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setReproDc({ id: cita.dogcafeSesionId!, fecha: cita.fecha, hora: cita.hora })}
+                    className="py-2 px-3 rounded text-sm font-semibold"
+                    style={{ background: brand.crema, color: brand.carbon, border: `1px solid ${brand.borderStrong}` }}
+                  >
+                    Reprogramar
+                  </button>
+                )}
+              </div>
             )}
             {showActions && !cita.fija && horario?.id !== cita.id && cita.profesional === especialidad && cita.estado === "pendiente" && (
               <div className="space-y-2 pt-1">
@@ -607,48 +664,77 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     );
   };
 
-  const guardarGrupo = async () => {
-    const nombre = grupoForm.nombre.trim();
-    if (!nombre) return;
-    setGuardandoGrupo(true);
-    setError("");
-    try {
-      const creado = await createDogcafeGrupo({
-        nombre,
-        ordinal: Number(grupoForm.ordinal),
-        weekday: Number(grupoForm.weekday),
-        hora: grupoForm.hora,
-      });
-      setGrupos(prev => [...prev, creado]);
-      setGrupoForm(f => ({ ...f, nombre: "" }));
-      if (wpMode) setCitas(await fetchCitas());
-    } catch (err) {
-      setError(err instanceof TerranimaApiError ? err.message : "No se pudo guardar el grupo.");
-    } finally {
-      setGuardandoGrupo(false);
-    }
-  };
-
-  const quitarGrupo = async (id: string) => {
-    setGuardandoGrupo(true);
-    setError("");
-    try {
-      await deleteDogcafeGrupo(id);
-      setGrupos(prev => prev.filter(g => g.id !== id));
-      if (wpMode) setCitas(await fetchCitas());
-    } catch (err) {
-      setError(err instanceof TerranimaApiError ? err.message : "No se pudo quitar el grupo.");
-    } finally {
-      setGuardandoGrupo(false);
-    }
-  };
-
   const horasGrupo = ["10:00", "11:00", "17:00", "18:00", "19:00", "20:00"];
   const campoGrupo = {
     background: brand.crema,
     border: `1px solid ${brand.borderStrong}`,
     color: brand.carbon,
   };
+
+  const programarSesion = async () => {
+    if (!sesionForm.grupoId || !sesionForm.fecha || !sesionForm.hora) return;
+    setGuardandoDc(true);
+    setError("");
+    try {
+      await createDogcafeSesion({
+        grupoId: sesionForm.grupoId,
+        fecha: sesionForm.fecha,
+        hora: sesionForm.hora,
+      });
+      await reloadDogcafe();
+      setCitas(await fetchCitas());
+      setSesionForm(f => ({ ...f, fecha: "" }));
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo programar la sesión.");
+    } finally {
+      setGuardandoDc(false);
+    }
+  };
+
+  const generarSerie = async () => {
+    if (!sesionForm.grupoId || !sesionForm.fecha || !sesionForm.hora) return;
+    setGuardandoDc(true);
+    setError("");
+    try {
+      await createDogcafeSerie({
+        grupoId: sesionForm.grupoId,
+        fecha: sesionForm.fecha,
+        hora: sesionForm.hora,
+        cantidad: Number(sesionForm.cantidad) || 12,
+      });
+      await reloadDogcafe();
+      setCitas(await fetchCitas());
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo generar la serie.");
+    } finally {
+      setGuardandoDc(false);
+    }
+  };
+
+  const reprogramarDogcafe = async () => {
+    if (!reproDc) return;
+    setGuardandoDc(true);
+    setError("");
+    try {
+      await patchDogcafeSesion(reproDc.id, {
+        fecha: reproDc.fecha,
+        hora: reproDc.hora,
+        reprogramar: true,
+      });
+      setReproDc(null);
+      await reloadDogcafe();
+      setCitas(await fetchCitas());
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo reprogramar.");
+    } finally {
+      setGuardandoDc(false);
+    }
+  };
+
+  const proximasSesionesGrupo = useMemo(
+    () => sesionesDc.filter(s => s.grupoId === sesionForm.grupoId && s.fecha >= hoy).slice(0, 8),
+    [sesionesDc, sesionForm.grupoId, hoy]
+  );
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
@@ -669,82 +755,85 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
           <div>
             <h2 className="font-display text-lg font-semibold" style={{ color: brand.ciruela }}>Dog Café</h2>
             <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
-              Cada grupo se reúne un día fijo al mes. La familia no lo pide: se le asigna el grupo desde su ficha, cuando el equipo ya la conoce.
+              Terapia grupal online. Programa sesiones concretas por grupo (A–J). Las familias no pueden pedirlas ni cambiarlas. Máx. 15 familias por grupo.
             </p>
           </div>
-          {grupos.length === 0 ? (
-            <p className="text-sm" style={{ color: brand.carbonMuted }}>Todavía no hay grupos.</p>
-          ) : (
-            <ul className="space-y-2">
+          <ul className="space-y-1.5">
+            {grupos.map(g => (
+              <li key={g.id} className="text-sm" style={{ color: brand.carbon }}>
+                <strong>{g.nombre}</strong>
+                <span style={{ color: brand.carbonMuted }}> · {g.ocupacionLabel ?? "0/15"}</span>
+                {g.nota ? <span style={{ color: brand.carbonMuted }}> · {g.nota}</span> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <select
+              value={sesionForm.grupoId}
+              onChange={e => setSesionForm(f => ({ ...f, grupoId: e.target.value }))}
+              className="px-3 py-2 rounded text-sm outline-none"
+              style={campoGrupo}
+            >
               {grupos.map(g => (
-                <li key={g.id} className="flex items-center justify-between gap-3 text-sm">
-                  <span style={{ color: brand.carbon }}>
-                    <strong>{g.nombre}</strong> · {g.etiqueta}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={guardandoGrupo}
-                    onClick={() => void quitarGrupo(g.id)}
-                    className="text-xs font-medium disabled:opacity-60"
-                    style={{ color: brand.danger }}
-                  >
-                    Quitar
-                  </button>
-                </li>
+                <option key={g.id} value={g.id}>{g.nombre} ({g.ocupacionLabel ?? "0/15"})</option>
               ))}
-            </ul>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            </select>
             <input
-              value={grupoForm.nombre}
-              onChange={e => setGrupoForm(f => ({ ...f, nombre: e.target.value }))}
-              placeholder="Nombre del grupo"
+              type="date"
+              value={sesionForm.fecha}
+              min={hoy}
+              max={maxFechaDogcafe}
+              onChange={e => setSesionForm(f => ({ ...f, fecha: e.target.value }))}
               className="px-3 py-2 rounded text-sm outline-none"
               style={campoGrupo}
             />
             <select
-              value={grupoForm.ordinal}
-              onChange={e => setGrupoForm(f => ({ ...f, ordinal: e.target.value }))}
-              className="px-3 py-2 rounded text-sm outline-none"
-              style={campoGrupo}
-            >
-              <option value="1">Primer</option>
-              <option value="2">Segundo</option>
-              <option value="3">Tercer</option>
-              <option value="4">Cuarto</option>
-            </select>
-            <select
-              value={grupoForm.weekday}
-              onChange={e => setGrupoForm(f => ({ ...f, weekday: e.target.value }))}
-              className="px-3 py-2 rounded text-sm outline-none"
-              style={campoGrupo}
-            >
-              <option value="1">lunes</option>
-              <option value="2">martes</option>
-              <option value="3">miércoles</option>
-              <option value="4">jueves</option>
-              <option value="5">viernes</option>
-              <option value="6">sábado</option>
-              <option value="7">domingo</option>
-            </select>
-            <select
-              value={grupoForm.hora}
-              onChange={e => setGrupoForm(f => ({ ...f, hora: e.target.value }))}
+              value={sesionForm.hora}
+              onChange={e => setSesionForm(f => ({ ...f, hora: e.target.value }))}
               className="px-3 py-2 rounded text-sm outline-none"
               style={campoGrupo}
             >
               {horasGrupo.map(h => <option key={h} value={h}>{h}</option>)}
             </select>
+            <select
+              value={sesionForm.cantidad}
+              onChange={e => setSesionForm(f => ({ ...f, cantidad: e.target.value }))}
+              className="px-3 py-2 rounded text-sm outline-none"
+              style={campoGrupo}
+            >
+              {[6, 12].map(n => <option key={n} value={String(n)}>{n} meses (serie)</option>)}
+            </select>
             <button
               type="button"
-              disabled={guardandoGrupo || grupoForm.nombre.trim() === ""}
-              onClick={() => void guardarGrupo()}
-              className="sm:col-span-2 py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+              disabled={guardandoDc || !sesionForm.fecha}
+              onClick={() => void programarSesion()}
+              className="py-2.5 rounded text-sm font-semibold disabled:opacity-60"
               style={{ background: brand.mostaza, color: brand.carbon }}
             >
-              Guardar grupo
+              Programar sesión
+            </button>
+            <button
+              type="button"
+              disabled={guardandoDc || !sesionForm.fecha}
+              onClick={() => void generarSerie()}
+              className="py-2.5 rounded text-sm font-semibold disabled:opacity-60"
+              style={{ background: brand.crema, color: brand.carbon, border: `1px solid ${brand.borderStrong}` }}
+            >
+              Generar serie
             </button>
           </div>
+          {proximasSesionesGrupo.length > 0 && (
+            <div className="pt-1">
+              <p className="text-xs font-medium mb-1" style={{ color: brand.carbonMuted }}>Próximas de este grupo</p>
+              <ul className="space-y-1">
+                {proximasSesionesGrupo.map(s => (
+                  <li key={s.id} className="text-xs" style={{ color: brand.carbon }}>
+                    {formatFecha(s.fecha)} · {s.hora} h
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       )}
 

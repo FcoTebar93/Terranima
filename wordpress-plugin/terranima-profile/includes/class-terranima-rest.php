@@ -80,12 +80,12 @@ final class Terranima_REST
                 array(
                     'methods'             => WP_REST_Server::READABLE,
                     'callback'            => array(__CLASS__, 'get_dogcafe_grupos'),
-                    'permission_callback' => array(__CLASS__, 'permission_psicologa'),
+                    'permission_callback' => array(__CLASS__, 'permission_dogcafe_lectura'),
                 ),
                 array(
                     'methods'             => WP_REST_Server::CREATABLE,
                     'callback'            => array(__CLASS__, 'post_dogcafe_grupo'),
-                    'permission_callback' => array(__CLASS__, 'permission_psicologa'),
+                    'permission_callback' => array(__CLASS__, 'permission_dogcafe_gestion'),
                 ),
             )
         );
@@ -96,7 +96,66 @@ final class Terranima_REST
             array(
                 'methods'             => WP_REST_Server::DELETABLE,
                 'callback'            => array(__CLASS__, 'delete_dogcafe_grupo'),
-                'permission_callback' => array(__CLASS__, 'permission_psicologa'),
+                'permission_callback' => array(__CLASS__, 'permission_dogcafe_gestion'),
+            )
+        );
+
+        register_rest_route(
+            self::NAMESPACE,
+            '/dogcafe/sesiones',
+            array(
+                array(
+                    'methods'             => WP_REST_Server::READABLE,
+                    'callback'            => array(__CLASS__, 'get_dogcafe_sesiones'),
+                    'permission_callback' => array(__CLASS__, 'permission_dogcafe_lectura'),
+                ),
+                array(
+                    'methods'             => WP_REST_Server::CREATABLE,
+                    'callback'            => array(__CLASS__, 'post_dogcafe_sesion'),
+                    'permission_callback' => array(__CLASS__, 'permission_dogcafe_gestion'),
+                ),
+            )
+        );
+
+        register_rest_route(
+            self::NAMESPACE,
+            '/dogcafe/sesiones/(?P<id>\d+)',
+            array(
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => array(__CLASS__, 'patch_dogcafe_sesion'),
+                'permission_callback' => array(__CLASS__, 'permission_dogcafe_gestion'),
+                'args'                => array(
+                    'id' => array(
+                        'required' => true,
+                        'type'     => 'integer',
+                    ),
+                ),
+            )
+        );
+
+        register_rest_route(
+            self::NAMESPACE,
+            '/dogcafe/sesiones/serie',
+            array(
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => array(__CLASS__, 'post_dogcafe_serie'),
+                'permission_callback' => array(__CLASS__, 'permission_dogcafe_gestion'),
+            )
+        );
+
+        register_rest_route(
+            self::NAMESPACE,
+            '/familias/(?P<id>\d+)/dogcafe-grupo',
+            array(
+                'methods'             => WP_REST_Server::EDITABLE,
+                'callback'            => array(__CLASS__, 'patch_familia_dogcafe_grupo'),
+                'permission_callback' => array(__CLASS__, 'permission_asignar_dogcafe'),
+                'args'                => array(
+                    'id' => array(
+                        'required' => true,
+                        'type'     => 'integer',
+                    ),
+                ),
             )
         );
 
@@ -385,11 +444,21 @@ final class Terranima_REST
     }
 
     /**
-     * Solo la psicóloga define los grupos de Dog Café.
+     * Solo la psicóloga (legacy alias).
      *
      * @return bool|WP_Error
      */
     public static function permission_psicologa()
+    {
+        return self::permission_dogcafe_gestion();
+    }
+
+    /**
+     * Psicóloga o administrador WP: gestiona sesiones Dog Café.
+     *
+     * @return bool|WP_Error
+     */
+    public static function permission_dogcafe_gestion()
     {
         $logged = self::permission_access();
         if (is_wp_error($logged)) {
@@ -397,11 +466,67 @@ final class Terranima_REST
         }
 
         $user = wp_get_current_user();
+        if (user_can($user, 'manage_options')) {
+            return true;
+        }
         $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
         if (Terranima_Auth::get_tipo($user) !== Terranima_Roles::TIPO_PROFESIONAL || $esp !== 'psicologia') {
-            return new WP_Error('terranima_forbidden', __('Solo Psicología gestiona los grupos de Dog Café.', 'terranima-profile'), array('status' => 403));
+            return new WP_Error('terranima_forbidden', __('Solo Psicología o administración gestiona Dog Café.', 'terranima-profile'), array('status' => 403));
         }
 
+        return true;
+    }
+
+    /**
+     * Psicóloga, educador o admin: leer grupos / ocupación.
+     *
+     * @return bool|WP_Error
+     */
+    public static function permission_dogcafe_lectura()
+    {
+        $logged = self::permission_access();
+        if (is_wp_error($logged)) {
+            return $logged;
+        }
+
+        $user = wp_get_current_user();
+        if (user_can($user, 'manage_options')) {
+            return true;
+        }
+        if (Terranima_Auth::get_tipo($user) !== Terranima_Roles::TIPO_PROFESIONAL) {
+            return new WP_Error('terranima_forbidden', __('Sin acceso a grupos Dog Café.', 'terranima-profile'), array('status' => 403));
+        }
+        $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
+        $es_educador = in_array(Terranima_Roles::ROLE_EDUCADOR, (array) $user->roles, true);
+        if ($esp !== 'psicologia' && !$es_educador) {
+            return new WP_Error('terranima_forbidden', __('Sin acceso a grupos Dog Café.', 'terranima-profile'), array('status' => 403));
+        }
+        return true;
+    }
+
+    /**
+     * Educador de la familia, psicóloga o admin: asignar grupo.
+     *
+     * @return bool|WP_Error
+     */
+    public static function permission_asignar_dogcafe()
+    {
+        $logged = self::permission_access();
+        if (is_wp_error($logged)) {
+            return $logged;
+        }
+        $user = wp_get_current_user();
+        if (user_can($user, 'manage_options')) {
+            return true;
+        }
+        if (Terranima_Auth::get_tipo($user) !== Terranima_Roles::TIPO_PROFESIONAL) {
+            return new WP_Error('terranima_forbidden', __('Solo el educador o administración asigna el grupo.', 'terranima-profile'), array('status' => 403));
+        }
+        $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
+        $es_educador = in_array(Terranima_Roles::ROLE_EDUCADOR, (array) $user->roles, true);
+        if ($esp !== 'psicologia' && !$es_educador) {
+            return new WP_Error('terranima_forbidden', __('Solo el educador o administración asigna el grupo.', 'terranima-profile'), array('status' => 403));
+        }
         return true;
     }
 
@@ -544,20 +669,21 @@ final class Terranima_REST
     public static function get_dogcafe_grupos(WP_REST_Request $request)
     {
         unset($request);
-        return rest_ensure_response(Terranima_Dogcafe::grupos());
+        return rest_ensure_response(Terranima_Dogcafe::grupos_con_ocupacion());
     }
 
     /**
+     * Actualiza nombre/nota de un grupo A–J (no crea letras nuevas).
+     *
      * @return WP_REST_Response|WP_Error
      */
     public static function post_dogcafe_grupo(WP_REST_Request $request)
     {
         $grupo = Terranima_Dogcafe::guardar(
             array(
-                'nombre'  => $request->get_param('nombre'),
-                'ordinal' => $request->get_param('ordinal'),
-                'weekday' => $request->get_param('weekday'),
-                'hora'    => $request->get_param('hora'),
+                'id'     => $request->get_param('id'),
+                'nombre' => $request->get_param('nombre'),
+                'nota'   => $request->get_param('nota'),
             )
         );
         if (is_wp_error($grupo)) {
@@ -567,6 +693,8 @@ final class Terranima_REST
     }
 
     /**
+     * Vacía las asignaciones del grupo (los grupos A–J no se eliminan).
+     *
      * @return WP_REST_Response|WP_Error
      */
     public static function delete_dogcafe_grupo(WP_REST_Request $request)
@@ -576,6 +704,109 @@ final class Terranima_REST
             return $done;
         }
         return rest_ensure_response(array('success' => true));
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function get_dogcafe_sesiones(WP_REST_Request $request)
+    {
+        $grupo = sanitize_key((string) $request->get_param('grupo_id'));
+        return rest_ensure_response(Terranima_Dogcafe::sesiones($grupo, false));
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function post_dogcafe_sesion(WP_REST_Request $request)
+    {
+        $sesion = Terranima_Dogcafe::crear_sesion(
+            array(
+                'grupo_id' => $request->get_param('grupo_id'),
+                'fecha'    => $request->get_param('fecha'),
+                'hora'     => $request->get_param('hora'),
+            )
+        );
+        if (is_wp_error($sesion)) {
+            return $sesion;
+        }
+        return rest_ensure_response($sesion);
+    }
+
+    /**
+     * Reprograma fecha/hora (obligatorio no dejar el mes vacío).
+     *
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function patch_dogcafe_sesion(WP_REST_Request $request)
+    {
+        $id = (int) $request->get_param('id');
+        $data = array(
+            'fecha' => $request->get_param('fecha'),
+            'hora'  => $request->get_param('hora'),
+        );
+        if ($request->get_param('reprogramar')) {
+            $sesion = Terranima_Dogcafe::reprogramar_sesion($id, $data);
+        } else {
+            $sesion = Terranima_Dogcafe::actualizar_sesion($id, $data);
+        }
+        if (is_wp_error($sesion)) {
+            return $sesion;
+        }
+        return rest_ensure_response($sesion);
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function post_dogcafe_serie(WP_REST_Request $request)
+    {
+        $creadas = Terranima_Dogcafe::generar_serie(
+            (string) $request->get_param('grupo_id'),
+            (string) $request->get_param('fecha'),
+            (string) $request->get_param('hora'),
+            (int) $request->get_param('cantidad') ?: 12
+        );
+        if (is_wp_error($creadas)) {
+            return $creadas;
+        }
+        return rest_ensure_response($creadas);
+    }
+
+    /**
+     * @return WP_REST_Response|WP_Error
+     */
+    public static function patch_familia_dogcafe_grupo(WP_REST_Request $request)
+    {
+        $familia_id = (int) $request->get_param('id');
+        $grupo_id = sanitize_key((string) $request->get_param('grupo_id'));
+        $user = wp_get_current_user();
+
+        if (!user_can($user, 'manage_options')) {
+            $allowed = Terranima_Asignaciones::familia_ids_for_profesional($user);
+            if (!in_array($familia_id, $allowed, true)) {
+                return new WP_Error(
+                    'terranima_forbidden',
+                    __('Solo puedes asignar grupo a tus familias.', 'terranima-profile'),
+                    array('status' => 403)
+                );
+            }
+        }
+
+        $done = Terranima_Dogcafe::asignar_familia($familia_id, $grupo_id);
+        if (is_wp_error($done)) {
+            return $done;
+        }
+
+        $grupo = $grupo_id !== '' ? Terranima_Dogcafe::grupo($grupo_id) : null;
+        return rest_ensure_response(
+            array(
+                'success'       => true,
+                'familiaUserId' => $familia_id,
+                'grupoId'       => $grupo_id,
+                'grupoNombre'   => $grupo ? $grupo['nombre'] : '',
+            )
+        );
     }
 
     /**

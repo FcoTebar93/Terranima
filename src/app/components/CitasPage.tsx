@@ -45,9 +45,13 @@ function formatFecha(dateStr: string) {
   return d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 
-export function CitasPage() {
+interface CitasPageProps {
+  dogcafePendienteAsignacion?: boolean;
+}
+
+export function CitasPage({ dogcafePendienteAsignacion }: CitasPageProps = {}) {
   const wpMode = isWpEmbedded();
-  const [tab, setTab] = useState<"proximas" | "nueva">("proximas");
+  const [tab, setTab] = useState<"proximas" | "historial" | "nueva">("proximas");
   const [citas, setCitas] = useState<Cita[]>(wpMode ? [] : citasData);
   const [expandedCita, setExpandedCita] = useState<string | null>(null);
   const [form, setForm] = useState({ fecha: "", hora: "", tipo: "" as Especialidad | "", animal: "", notas: "" });
@@ -74,6 +78,9 @@ export function CitasPage() {
       c => c.fecha >= hoy && c.estado !== "cancelada" && c.estado !== "completada" && c.estado !== "rechazada"
     )
     .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  const historial = citas
+    .filter(c => c.fecha < hoy || c.estado === "completada" || c.estado === "cancelada" || c.estado === "rechazada")
+    .sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora));
 
   useEffect(() => {
     if (!wpMode) return;
@@ -244,12 +251,22 @@ export function CitasPage() {
         </p>
       )}
 
+      {dogcafePendienteAsignacion && (
+        <div
+          className="rounded-lg px-4 py-3 text-sm"
+          style={{ background: brand.mostazaSoft, border: `1px solid ${brand.border}`, color: brand.carbon }}
+        >
+          Dog Café: <strong>pendiente de asignación</strong>. Cuando tu educador te asigne a un grupo, verás aquí las sesiones programadas.
+        </div>
+      )}
+
       <div
         className="flex gap-0"
         style={{ background: brand.cremaCard, border: `1px solid ${brand.border}`, borderRadius: "0.375rem", padding: "3px" }}
       >
         {[
           { id: "proximas" as const, label: `Próximas (${proximas.length})` },
+          { id: "historial" as const, label: `Historial (${historial.length})` },
           { id: "nueva" as const, label: "Pedir cita" },
         ].map(t => (
           <button
@@ -276,14 +293,18 @@ export function CitasPage() {
               style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}
             >
               <CalendarDays size={32} className="mx-auto mb-2" style={{ color: brand.carbonFaint }} />
-              <p className="text-sm font-medium" style={{ color: brand.carbonMuted }}>No hay citas próximas</p>
-              <button
-                onClick={() => setTab("nueva")}
-                className="mt-3 text-xs font-medium px-3 py-1.5 rounded"
-                style={{ background: brand.mostaza, color: brand.carbon }}
-              >
-                Pedir cita
-              </button>
+              <p className="text-sm font-medium" style={{ color: brand.carbonMuted }}>
+                {dogcafePendienteAsignacion ? "Pendiente de asignación a Dog Café" : "No hay citas próximas"}
+              </p>
+              {!dogcafePendienteAsignacion && (
+                <button
+                  onClick={() => setTab("nueva")}
+                  className="mt-3 text-xs font-medium px-3 py-1.5 rounded"
+                  style={{ background: brand.mostaza, color: brand.carbon }}
+                >
+                  Pedir cita
+                </button>
+              )}
             </div>
           ) : (
             proximas.map(cita => {
@@ -437,6 +458,35 @@ export function CitasPage() {
             <Plus size={16} />
             Pedir nueva cita
           </button>
+        </div>
+      )}
+
+      {tab === "historial" && (
+        <div className="space-y-3">
+          {loading ? (
+            <p className="text-sm text-center py-8" style={{ color: brand.carbonMuted }}>Cargando…</p>
+          ) : historial.length === 0 ? (
+            <div
+              className="rounded-lg p-8 text-center"
+              style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}
+            >
+              <p className="text-sm font-medium" style={{ color: brand.carbonMuted }}>Aún no hay citas en el historial</p>
+            </div>
+          ) : (
+            historial.map(cita => (
+              <div
+                key={cita.id}
+                className="rounded-lg px-5 py-4"
+                style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}
+              >
+                <p className="text-sm font-semibold" style={{ color: brand.carbon }}>{cita.tipo}</p>
+                <p className="text-xs mt-0.5" style={{ color: brand.carbonMuted }}>
+                  {formatFecha(cita.fecha)} · {cita.hora} h · {cita.estado}
+                  {cita.fija ? " · Dog Café" : ""}
+                </p>
+              </div>
+            ))
+          )}
         </div>
       )}
 

@@ -15,6 +15,8 @@ final class Terranima_CPTs
     public const CITA = 'terranima_cita';
     public const PLAN = 'terranima_plan';
     public const DOCUMENTO = 'terranima_documento';
+    /** Máx. 20 caracteres (límite WP de post_type). */
+    public const DOGCAFE_SESION = 'terranima_dc_sesion';
 
     public static function register()
     {
@@ -22,6 +24,7 @@ final class Terranima_CPTs
         self::register_cita();
         self::register_plan();
         self::register_documento();
+        self::register_dogcafe_sesion();
     }
 
     private static function register_animal()
@@ -137,6 +140,34 @@ final class Terranima_CPTs
         );
     }
 
+    private static function register_dogcafe_sesion()
+    {
+        register_post_type(
+            self::DOGCAFE_SESION,
+            array(
+                'labels' => array(
+                    'name'          => __('Dog Café', 'terranima-profile'),
+                    'singular_name' => __('Sesión Dog Café', 'terranima-profile'),
+                    'add_new_item'  => __('Añadir sesión Dog Café', 'terranima-profile'),
+                    'edit_item'     => __('Editar sesión Dog Café', 'terranima-profile'),
+                    'search_items'  => __('Buscar sesiones Dog Café', 'terranima-profile'),
+                    'not_found'     => __('No se encontraron sesiones', 'terranima-profile'),
+                ),
+                'public'              => false,
+                'show_ui'             => true,
+                'show_in_menu'        => 'terranima',
+                'show_in_rest'        => false,
+                'exclude_from_search' => true,
+                'publicly_queryable'  => false,
+                'has_archive'         => false,
+                'hierarchical'        => false,
+                'supports'            => array('title'),
+                'capabilities'        => self::admin_only_capabilities(),
+                'map_meta_cap'        => false,
+            )
+        );
+    }
+
     /**
      * Citas, documentos y fichas no heredan edit_posts.
      * Así un Editor+Educador puede editar la web sin ver datos de familias en wp-admin.
@@ -232,6 +263,13 @@ final class Terranima_CPTs
                 'sesiones_total',
                 'sesiones_usadas',
                 'servicio',
+            ),
+            self::DOGCAFE_SESION => array(
+                'grupo_id',
+                'fecha',
+                'hora',
+                'estado',
+                'recordatorio_enviado',
             ),
         );
     }

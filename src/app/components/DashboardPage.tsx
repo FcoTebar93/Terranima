@@ -135,9 +135,11 @@ interface DashboardPageProps {
   onNavigate: (section: "citas" | "informes" | "chat") => void;
   userName: string;
   numeroSocio?: string;
+  dogcafePendienteAsignacion?: boolean;
+  dogcafeGrupoNombre?: string;
 }
 
-export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
+export function DashboardPage({ onNavigate, userName, dogcafePendienteAsignacion, dogcafeGrupoNombre }: DashboardPageProps) {
   const wpMode = isWpEmbedded();
   const [animalesLista, setAnimalesLista] = useState<Animal[]>(wpMode ? [] : animales);
   const [selectedAnimal, setSelectedAnimal] = useState<Animal | null>(wpMode ? null : animales[0]);
@@ -209,6 +211,19 @@ export function DashboardPage({ onNavigate, userName }: DashboardPageProps) {
           </p>
         </div>
       </div>
+
+      {dogcafePendienteAsignacion ? (
+        <div
+          className="rounded-lg px-4 py-3 text-sm"
+          style={{ background: brand.mostazaSoft, border: `1px solid ${brand.border}`, color: brand.carbon }}
+        >
+          Dog Café: <strong>pendiente de asignación</strong> a un grupo. Tu educador lo hará tras la evaluación de educación canina.
+        </div>
+      ) : dogcafeGrupoNombre ? (
+        <div className="text-xs" style={{ color: brand.carbonMuted }}>
+          Dog Café · {dogcafeGrupoNombre}
+        </div>
+      ) : null}
 
       <div
         className="rounded-lg p-5"

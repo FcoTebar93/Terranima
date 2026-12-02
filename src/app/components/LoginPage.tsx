@@ -24,6 +24,9 @@ export interface AppUser {
   numeroSocio: string;
   direccion: string;
   especialidad?: Especialidad;
+  dogcafeGrupoId?: string;
+  dogcafeGrupoNombre?: string;
+  dogcafePendienteAsignacion?: boolean;
 }
 
 interface CuentaDemo {

@@ -31,6 +31,9 @@ interface ApiUserPayload {
   especialidad?: Especialidad | string | null;
   nonce?: string;
   portalToken?: string;
+  dogcafeGrupoId?: string;
+  dogcafeGrupoNombre?: string;
+  dogcafePendienteAsignacion?: boolean;
 }
 
 export type ApiCita = CitaDemo & {
@@ -39,6 +42,8 @@ export type ApiCita = CitaDemo & {
   direccion?: string;
   fechaPropuesta?: string | null;
   horaPropuesta?: string | null;
+  dogcafeSesionId?: number;
+  dogcafeGrupoId?: string;
 };
 
 function toAppUser(payload: ApiUserPayload): AppUser {
@@ -58,6 +63,9 @@ function toAppUser(payload: ApiUserPayload): AppUser {
     numeroSocio: payload.numeroSocio ?? "",
     direccion: payload.direccion ?? "",
     especialidad: (payload.especialidad ?? undefined) as Especialidad | undefined,
+    dogcafeGrupoId: payload.dogcafeGrupoId,
+    dogcafeGrupoNombre: payload.dogcafeGrupoNombre,
+    dogcafePendienteAsignacion: payload.dogcafePendienteAsignacion,
   };
 }
 
@@ -134,24 +142,40 @@ export async function fetchCitas(): Promise<ApiCita[]> {
   return apiFetch<ApiCita[]>("/citas");
 }
 
+export type DogcafeFamiliaResumen = {
+  id: number;
+  nombre: string;
+};
+
 export type DogcafeGrupo = {
   id: string;
   nombre: string;
-  ordinal: number;
-  weekday: number;
-  hora: string;
+  nota?: string;
   etiqueta: string;
+  familias?: DogcafeFamiliaResumen[];
+  ocupacion?: number;
+  ocupacionLabel?: string;
+  lleno?: boolean;
+};
+
+export type DogcafeSesion = {
+  id: number;
+  grupoId: string;
+  grupoNombre: string;
+  fecha: string;
+  hora: string;
+  estado: string;
+  recordatorio?: boolean;
 };
 
 export async function fetchDogcafeGrupos(): Promise<DogcafeGrupo[]> {
   return apiFetch<DogcafeGrupo[]>("/dogcafe/grupos");
 }
 
-export async function createDogcafeGrupo(input: {
+export async function updateDogcafeGrupo(input: {
+  id: string;
   nombre: string;
-  ordinal: number;
-  weekday: number;
-  hora: string;
+  nota?: string;
 }): Promise<DogcafeGrupo> {
   return apiFetch<DogcafeGrupo>("/dogcafe/grupos", {
     method: "POST",
@@ -159,8 +183,82 @@ export async function createDogcafeGrupo(input: {
   });
 }
 
+/** @deprecated Usar updateDogcafeGrupo; los grupos A–J son fijos. */
+export async function createDogcafeGrupo(input: {
+  id?: string;
+  nombre: string;
+  nota?: string;
+}): Promise<DogcafeGrupo> {
+  return updateDogcafeGrupo({
+    id: input.id ?? "a",
+    nombre: input.nombre,
+    nota: input.nota,
+  });
+}
+
 export async function deleteDogcafeGrupo(id: string): Promise<void> {
   await apiFetch<{ success: boolean }>(`/dogcafe/grupos/${id}`, { method: "DELETE" });
+}
+
+export async function fetchDogcafeSesiones(grupoId?: string): Promise<DogcafeSesion[]> {
+  const qs = grupoId ? `?grupo_id=${encodeURIComponent(grupoId)}` : "";
+  return apiFetch<DogcafeSesion[]>(`/dogcafe/sesiones${qs}`);
+}
+
+export async function createDogcafeSesion(input: {
+  grupoId: string;
+  fecha: string;
+  hora: string;
+}): Promise<DogcafeSesion> {
+  return apiFetch<DogcafeSesion>("/dogcafe/sesiones", {
+    method: "POST",
+    body: JSON.stringify({
+      grupo_id: input.grupoId,
+      fecha: input.fecha,
+      hora: input.hora,
+    }),
+  });
+}
+
+export async function patchDogcafeSesion(
+  id: number,
+  input: { fecha: string; hora: string; reprogramar?: boolean }
+): Promise<DogcafeSesion> {
+  return apiFetch<DogcafeSesion>(`/dogcafe/sesiones/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      fecha: input.fecha,
+      hora: input.hora,
+      reprogramar: input.reprogramar ? 1 : 0,
+    }),
+  });
+}
+
+export async function createDogcafeSerie(input: {
+  grupoId: string;
+  fecha: string;
+  hora: string;
+  cantidad?: number;
+}): Promise<DogcafeSesion[]> {
+  return apiFetch<DogcafeSesion[]>("/dogcafe/sesiones/serie", {
+    method: "POST",
+    body: JSON.stringify({
+      grupo_id: input.grupoId,
+      fecha: input.fecha,
+      hora: input.hora,
+      cantidad: input.cantidad ?? 12,
+    }),
+  });
+}
+
+export async function patchFamiliaDogcafeGrupo(
+  familiaUserId: number,
+  grupoId: string
+): Promise<{ success: boolean; grupoId: string; grupoNombre: string }> {
+  return apiFetch(`/familias/${familiaUserId}/dogcafe-grupo`, {
+    method: "PATCH",
+    body: JSON.stringify({ grupo_id: grupoId }),
+  });
 }
 
 export async function createCita(input: {
@@ -259,13 +357,15 @@ export function restantesParaCita(planes: ApiPlan[], tipo: string): number | nul
 }
 
 export function textoCupo(tipo: string, restantes: number | null): string {
-  if (restantes === null) return "Esta cita no descuenta sesiones del plan.";
+  if (restantes === null) {
+    return "Cita individual de psicología: se paga aparte y no descuenta sesiones del plan ni del Dog Café.";
+  }
   const nombre = tipo === "Grupo de desarrollo"
     ? "del bono de grupos de desarrollo"
     : tipo === "Nutrición"
       ? "de nutrición"
       : tipo === "Dog café"
-        ? "de terapia de grupo"
+        ? "de terapia de grupo (Dog Café)"
         : "de educación canina";
   if (restantes <= 0) return `No quedan sesiones ${nombre}. Se activan en la ficha de la familia.`;
   const unidad = restantes === 1 ? "sesión" : "sesiones";
@@ -363,6 +463,8 @@ export type ApiFamilia = {
   numeroSocio?: string;
   animales: ApiAnimal[];
   equipo?: ApiProfesionalEquipo[];
+  dogcafeGrupoId?: string;
+  dogcafeGrupoNombre?: string;
 };
 
 export async function fetchDocumentos(familiaUserId?: number): Promise<ApiDocumento[]> {

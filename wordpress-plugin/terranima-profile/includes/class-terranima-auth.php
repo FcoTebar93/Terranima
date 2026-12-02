@@ -135,7 +135,7 @@ final class Terranima_Auth
             ? self::especialidad_label($especialidad_slug)
             : null;
 
-        return array(
+        $payload = array(
             'id'          => (int) $user->ID,
             'name'        => self::get_display_name($user),
             'email'       => $user->user_email,
@@ -146,6 +146,17 @@ final class Terranima_Auth
             'especialidad'=> $especialidad,
             'nonce'       => wp_create_nonce('wp_rest'),
         );
+
+        if ($tipo === Terranima_Roles::TIPO_FAMILIA && class_exists('Terranima_Dogcafe')) {
+            $grupo_id = Terranima_Dogcafe::grupo_id_de_familia((int) $user->ID);
+            $grupo = $grupo_id !== '' ? Terranima_Dogcafe::grupo($grupo_id) : null;
+            $con_plan = Terranima_Dogcafe::familia_tiene_plan_grupal((int) $user->ID);
+            $payload['dogcafeGrupoId'] = $grupo_id;
+            $payload['dogcafeGrupoNombre'] = $grupo ? $grupo['nombre'] : '';
+            $payload['dogcafePendienteAsignacion'] = $con_plan && $grupo_id === '';
+        }
+
+        return $payload;
     }
 
     /**

@@ -9,11 +9,14 @@ import { familiasDemo, type AnimalFicha, type FamiliaDemo, type ProfesionalEquip
 import {
   createAnimal,
   deleteAnimal,
+  fetchDogcafeGrupos,
   fetchFamilias,
+  patchFamiliaDogcafeGrupo,
   updateAnimal,
   uploadAnimalFoto,
   TerranimaApiError,
   type ApiFamilia,
+  type DogcafeGrupo,
 } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
 import type { ProfChatKind, ProfFocus } from "../profNav";
@@ -27,6 +30,8 @@ interface Caso {
   numeroSocio?: string;
   animales: AnimalFicha[];
   equipo: ProfesionalEquipo[];
+  dogcafeGrupoId?: string;
+  dogcafeGrupoNombre?: string;
 }
 
 interface ProfCasosPageProps {
@@ -64,6 +69,8 @@ function mapApi(f: ApiFamilia): Caso {
         nombre: p.nombre,
         especialidad: p.especialidad,
       })),
+    dogcafeGrupoId: f.dogcafeGrupoId ?? "",
+    dogcafeGrupoNombre: f.dogcafeGrupoNombre ?? "",
   };
 }
 
@@ -124,6 +131,9 @@ const animalVacio: Omit<AnimalFicha, "id"> = {
 export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: ProfCasosPageProps) {
   const wpMode = isWpEmbedded();
   const [casos, setCasos] = useState<Caso[]>(() => (wpMode ? [] : familiasDemo.map(fromDemo)));
+  const [dogcafeGrupos, setDogcafeGrupos] = useState<DogcafeGrupo[]>([]);
+  const [guardandoGrupo, setGuardandoGrupo] = useState(false);
+  const puedeAsignarDogcafe = especialidad === "Educación canina" || especialidad === "Psicología";
   const [loading, setLoading] = useState(wpMode);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -152,6 +162,15 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    if (puedeAsignarDogcafe) {
+      fetchDogcafeGrupos()
+        .then(list => {
+          if (!cancelled) setDogcafeGrupos(list);
+        })
+        .catch(() => {
+          if (!cancelled) setDogcafeGrupos([]);
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -180,6 +199,24 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
       chatKind: kind,
       openCreate,
     });
+  };
+
+  const asignarDogcafe = async (grupoId: string) => {
+    if (!caso || !wpMode) return;
+    setGuardandoGrupo(true);
+    setError("");
+    try {
+      const res = await patchFamiliaDogcafeGrupo(Number(caso.id), grupoId);
+      setCasos(prev => prev.map(c =>
+        c.id === caso.id
+          ? { ...c, dogcafeGrupoId: res.grupoId, dogcafeGrupoNombre: res.grupoNombre }
+          : c
+      ));
+    } catch (err) {
+      setError(err instanceof TerranimaApiError ? err.message : "No se pudo asignar el grupo.");
+    } finally {
+      setGuardandoGrupo(false);
+    }
   };
 
   const patchAnimal = (id: string, patch: Partial<AnimalFicha>) => {
@@ -365,6 +402,44 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                     </span>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {puedeAsignarDogcafe && (
+              <div className="pt-2" style={{ borderTop: `1px solid ${brand.border}` }}>
+                <p className="text-xs uppercase tracking-widest mb-2" style={{ color: brand.carbonFaint, letterSpacing: "0.08em" }}>
+                  Grupo Dog Café
+                </p>
+                {especialidad === "Educación canina" ? (
+                  <select
+                    value={caso.dogcafeGrupoId ?? ""}
+                    disabled={guardandoGrupo}
+                    onChange={e => void asignarDogcafe(e.target.value)}
+                    className="w-full px-3 py-2 rounded text-sm outline-none"
+                    style={{ background: brand.crema, border: `1px solid ${brand.borderStrong}`, color: brand.carbon }}
+                  >
+                    <option value="">Pendiente de asignación</option>
+                    {dogcafeGrupos.map(g => (
+                      <option
+                        key={g.id}
+                        value={g.id}
+                        disabled={!!g.lleno && g.id !== caso.dogcafeGrupoId}
+                      >
+                        {g.nombre} ({g.ocupacionLabel ?? "0/15"})
+                        {g.lleno && g.id !== caso.dogcafeGrupoId ? " · lleno" : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-sm" style={{ color: brand.carbon }}>
+                    {caso.dogcafeGrupoNombre || caso.dogcafeGrupoId
+                      ? (caso.dogcafeGrupoNombre || caso.dogcafeGrupoId)
+                      : "Pendiente de asignación"}
+                  </p>
+                )}
+                <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
+                  Lo decide el educador tras la evaluación. Máximo 15 familias por grupo.
+                </p>
               </div>
             )}
           </div>

@@ -370,6 +370,7 @@ final class Terranima_Planes
 
     /**
      * Cada Dog Café ya celebrado descuenta una sesión de terapia de grupo.
+     * Fuente: sesiones persistidas del grupo (no patrón). No-show también descuenta.
      *
      * @param int $familia_id
      */
@@ -384,16 +385,12 @@ final class Terranima_Planes
             return;
         }
 
-        $grupo = Terranima_Dogcafe::grupo(Terranima_Dogcafe::grupo_id_de_familia($familia_id));
-        if (!$grupo) {
+        $grupo_id = Terranima_Dogcafe::grupo_id_de_familia($familia_id);
+        if ($grupo_id === '' || !Terranima_Dogcafe::grupo($grupo_id)) {
             return;
         }
 
-        $inicio = (string) get_post_meta($plan_id, self::META_FECHA_INICIO, true);
-        $desde = (string) get_user_meta($familia_id, Terranima_Dogcafe::META_DESDE, true);
-        if ($desde !== '' && $desde > $inicio) {
-            $inicio = $desde;
-        }
+        $inicio = Terranima_Dogcafe::fecha_elegible_familia($familia_id);
         $hoy = current_time('Y-m-d');
         $fin = (string) get_post_meta($plan_id, self::META_FECHA_FIN, true);
         $hasta = ($fin !== '' && $fin < $hoy) ? $fin : $hoy;
@@ -406,31 +403,18 @@ final class Terranima_Planes
             $ya = array();
         }
 
-        $tz = wp_timezone();
-        $cursor = date_create_immutable($inicio . ' 12:00:00', $tz);
-        $limite = date_create_immutable($hasta . ' 12:00:00', $tz);
-        if (!$cursor || !$limite) {
-            return;
-        }
-        $cursor = $cursor->modify('first day of this month');
-        while ($cursor && $cursor->format('Y-m-d') <= $limite->format('Y-m-d')) {
-            $fecha = Terranima_Dogcafe::fecha_en_mes(
-                (int) $cursor->format('Y'),
-                (int) $cursor->format('n'),
-                (int) $grupo['ordinal'],
-                (int) $grupo['weekday']
-            );
-            if ($fecha && $fecha >= $inicio && $fecha <= $hasta && !in_array($fecha, $ya, true)) {
-                $total = max(1, (int) get_post_meta($plan_id, self::META_SESIONES_TOTAL, true));
-                if (!self::increment_usadas($plan_id, $total)) {
-                    break;
-                }
-                $ya[] = $fecha;
-                update_post_meta($plan_id, 'dogcafe_fechas', $ya);
-                $usadas = (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true);
-                update_post_meta($plan_id, self::META_ESTADO, $usadas >= $total ? self::ESTADO_AGOTADO : self::ESTADO_ACTIVO);
+        foreach (Terranima_Dogcafe::fechas_sesiones_pasadas($grupo_id, $inicio, $hasta) as $fecha) {
+            if (in_array($fecha, $ya, true)) {
+                continue;
             }
-            $cursor = $cursor->modify('+1 month');
+            $total = max(1, (int) get_post_meta($plan_id, self::META_SESIONES_TOTAL, true));
+            if (!self::increment_usadas($plan_id, $total)) {
+                break;
+            }
+            $ya[] = $fecha;
+            update_post_meta($plan_id, 'dogcafe_fechas', $ya);
+            $usadas = (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true);
+            update_post_meta($plan_id, self::META_ESTADO, $usadas >= $total ? self::ESTADO_AGOTADO : self::ESTADO_ACTIVO);
         }
     }
 
@@ -612,7 +596,7 @@ final class Terranima_Planes
      * @param string $servicio
      * @return int
      */
-    private static function find_id($familia_id, $servicio)
+    public static function find_id($familia_id, $servicio)
     {
         $q = new WP_Query(
             array(
@@ -641,7 +625,7 @@ final class Terranima_Planes
      * @param int $plan_id
      * @return bool
      */
-    private static function vigente($plan_id)
+    public static function vigente($plan_id)
     {
         if ((string) get_post_meta($plan_id, self::META_ESTADO, true) === self::ESTADO_INACTIVO) {
             return false;
@@ -753,7 +737,7 @@ final class Terranima_Planes
             case self::SERVICIO_NUTRICION:
                 return __('Plan de Acompañamiento · Nutrición', 'terranima-profile');
             case self::SERVICIO_GRUPAL:
-                return __('Plan de Acompañamiento · Terapia de grupo', 'terranima-profile');
+                return __('Plan de Acompañamiento · Dog Café (terapia de grupo)', 'terranima-profile');
             case self::SERVICIO_BONO_NUTRICION:
                 return __('Bono de nutrición', 'terranima-profile');
             case self::SERVICIO_BONO_DESARROLLO:

@@ -574,15 +574,19 @@ final class Terranima_Chat
             if ($allowed && !in_array($fid, $allowed, true)) {
                 continue;
             }
+            $dogcafe_id = class_exists('Terranima_Dogcafe') ? Terranima_Dogcafe::grupo_id_de_familia($fid) : '';
+            $dogcafe = ($dogcafe_id !== '' && class_exists('Terranima_Dogcafe')) ? Terranima_Dogcafe::grupo($dogcafe_id) : null;
             $out[] = array(
-                'id'          => $fid,
-                'nombre'      => (string) get_user_meta($fid, Terranima_Roles::META_NOMBRE_FAMILIA, true) ?: Terranima_Auth::get_display_name($u),
-                'tutor'       => Terranima_Auth::get_display_name($u),
-                'email'       => $u->user_email,
-                'direccion'   => (string) get_user_meta($fid, Terranima_Roles::META_DIRECCION, true),
-                'numeroSocio' => (string) get_user_meta($fid, Terranima_Roles::META_NUMERO_SOCIO, true),
-                'animales'    => Terranima_Animales::query_for_familia($fid),
-                'equipo'      => Terranima_Asignaciones::get_equipo($fid),
+                'id'                 => $fid,
+                'nombre'             => (string) get_user_meta($fid, Terranima_Roles::META_NOMBRE_FAMILIA, true) ?: Terranima_Auth::get_display_name($u),
+                'tutor'              => Terranima_Auth::get_display_name($u),
+                'email'              => $u->user_email,
+                'direccion'          => (string) get_user_meta($fid, Terranima_Roles::META_DIRECCION, true),
+                'numeroSocio'        => (string) get_user_meta($fid, Terranima_Roles::META_NUMERO_SOCIO, true),
+                'animales'           => Terranima_Animales::query_for_familia($fid),
+                'equipo'             => Terranima_Asignaciones::get_equipo($fid),
+                'dogcafeGrupoId'     => $dogcafe_id,
+                'dogcafeGrupoNombre' => $dogcafe ? $dogcafe['nombre'] : '',
             );
         }
         return $out;
