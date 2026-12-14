@@ -34,8 +34,8 @@ services:
         @ini_set('display_errors', 0);
     volumes:
       - terranima_wp:/var/www/html
-      # Desarrollo local: código del plugin en vivo desde el repo.
-      - ./wordpress-plugin/terranima-profile:/var/www/html/wp-content/plugins/terranima-profile
+      # Opción B: sin bind del plugin (copia real en el volumen, como producción).
+      # - ./wordpress-plugin/terranima-profile:/var/www/html/wp-content/plugins/terranima-profile
       - ./docker/mu-plugins:/var/www/html/wp-content/mu-plugins
       - ./docker/php-uploads.ini:/usr/local/etc/php/conf.d/uploads.ini
     depends_on:
@@ -52,7 +52,7 @@ services:
       WORDPRESS_DB_NAME: wordpress
     volumes:
       - terranima_wp:/var/www/html
-      - ./wordpress-plugin/terranima-profile:/var/www/html/wp-content/plugins/terranima-profile
+      # - ./wordpress-plugin/terranima-profile:/var/www/html/wp-content/plugins/terranima-profile
     depends_on:
       db:
         condition: service_healthy
