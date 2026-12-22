@@ -70,10 +70,13 @@ export function MainLayout({
         style={{ background: brand.cremaCard, borderRight: `1px solid ${brand.border}` }}
       >
         <div className="px-5 py-5" style={{ borderBottom: `1px solid ${brand.border}` }}>
-          <div className="flex items-center gap-2.5">
-            <img src={logoTerranima} alt="Terrànima" className="h-8 w-auto object-contain flex-shrink-0" />
+          <img src={logoTerranima} alt="Terrànima" className="h-8 w-auto object-contain" />
+          <div className="mt-2 min-w-0">
+            <div className="text-sm font-medium truncate" style={{ color: brand.carbon }}>
+              {user.name.split(" ").slice(0, 2).join(" ")}
+            </div>
             <div
-              className="text-xs uppercase tracking-widest"
+              className="text-xs uppercase tracking-widest mt-0.5"
               style={{ color: brand.carbonMuted, letterSpacing: "0.08em" }}
             >
               {areaLabel}
