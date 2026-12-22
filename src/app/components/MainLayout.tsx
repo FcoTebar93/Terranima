@@ -2,6 +2,7 @@ import {
   Home, CalendarDays, FileText, MessageSquare, Heart, LogOut, ChevronRight, Users,
 } from "lucide-react";
 import { brand, TipoUsuario, isProfesionalTipo } from "../brand";
+import logoTerranima from "../../assets/logo-terranima.png";
 
 export type Section = "dashboard" | "perfil" | "citas" | "informes" | "chat" | "casos" | "urgencias";
 
@@ -70,22 +71,12 @@ export function MainLayout({
       >
         <div className="px-5 py-5" style={{ borderBottom: `1px solid ${brand.border}` }}>
           <div className="flex items-center gap-2.5">
+            <img src={logoTerranima} alt="Terrànima" className="h-8 w-auto object-contain flex-shrink-0" />
             <div
-              className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 font-display text-sm font-semibold"
-              style={{ background: brand.mostaza, color: brand.carbon }}
+              className="text-xs uppercase tracking-widest"
+              style={{ color: brand.carbonMuted, letterSpacing: "0.08em" }}
             >
-              T
-            </div>
-            <div>
-              <div className="font-display text-sm font-semibold tracking-tight" style={{ color: brand.ciruela }}>
-                Terrànima
-              </div>
-              <div
-                className="text-xs uppercase tracking-widest"
-                style={{ color: brand.carbonMuted, letterSpacing: "0.08em" }}
-              >
-                {areaLabel}
-              </div>
+              {areaLabel}
             </div>
           </div>
         </div>
@@ -172,9 +163,7 @@ export function MainLayout({
           style={{ background: brand.cremaCard, borderBottom: `1px solid ${brand.border}` }}
         >
           <div className="flex-1 min-w-0">
-            <div className="font-display text-sm font-semibold" style={{ color: brand.ciruela }}>
-              Terrànima
-            </div>
+            <img src={logoTerranima} alt="Terrànima" className="h-7 w-auto object-contain" />
             <div className="text-xs truncate" style={{ color: brand.carbonMuted }}>
               {user.name.split(" ").slice(0, 2).join(" ")}
               {user.especialidad ? ` · ${user.especialidad}` : ""}

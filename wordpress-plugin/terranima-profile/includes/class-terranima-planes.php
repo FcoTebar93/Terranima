@@ -67,19 +67,44 @@ final class Terranima_Planes
             $total = self::DEFAULT_SESIONES;
         }
         $restantes = max(0, $total - $usadas);
+        $inicio = (string) get_post_meta($post_id, self::META_FECHA_INICIO, true);
         $fin = (string) get_post_meta($post_id, self::META_FECHA_FIN, true);
         $hoy = current_time('Y-m-d');
         $guardado = (string) get_post_meta($post_id, self::META_ESTADO, true);
+        $por_caducidad = self::es_servicio_plan($servicio);
         if ($guardado === self::ESTADO_INACTIVO) {
             $estado = self::ESTADO_INACTIVO;
             $restantes = 0;
         } elseif ($fin !== '' && $fin < $hoy) {
             $estado = self::ESTADO_CADUCADO;
             $restantes = 0;
+        } elseif ($por_caducidad) {
+            $estado = self::ESTADO_ACTIVO;
+            $restantes = 1;
         } else {
             $estado = $restantes > 0 ? self::ESTADO_ACTIVO : self::ESTADO_AGOTADO;
         }
-        $pct = $total > 0 ? (int) round(($usadas / $total) * 100) : 0;
+
+        if ($por_caducidad) {
+            $pct = self::progreso_temporal($inicio, $fin, $hoy);
+            $detalle = $fin !== ''
+                ? sprintf(
+                    /* translators: %s: end date */
+                    __('Acceso hasta el %s', 'terranima-profile'),
+                    date_i18n('j \d\e F \d\e Y', strtotime($fin . ' 12:00:00'))
+                )
+                : __('Plan de Acompañamiento activo', 'terranima-profile');
+            $progreso_label = __('Tiempo del plan', 'terranima-profile');
+        } else {
+            $pct = $total > 0 ? (int) round(($usadas / $total) * 100) : 0;
+            $detalle = sprintf(
+                /* translators: 1: used sessions, 2: total sessions */
+                __('Has usado %1$d de %2$d sesiones', 'terranima-profile'),
+                min($usadas, $total),
+                $total
+            );
+            $progreso_label = __('Sesiones usadas', 'terranima-profile');
+        }
 
         return array(
             'id'                 => (string) $post_id,
@@ -89,19 +114,15 @@ final class Terranima_Planes
             'servicio'           => $servicio,
             'estado'             => $estado,
             'familiaUserId'      => (int) get_post_meta($post_id, self::META_FAMILIA, true),
-            'fechaInicio'        => (string) get_post_meta($post_id, self::META_FECHA_INICIO, true),
-            'fechaFin'           => (string) get_post_meta($post_id, self::META_FECHA_FIN, true),
+            'fechaInicio'        => $inicio,
+            'fechaFin'           => $fin,
             'sesionesTotal'      => $total,
             'sesionesUsadas'     => min($usadas, $total),
             'sesionesRestantes'  => $restantes,
+            'accesoPorCaducidad' => $por_caducidad,
             'progresoPct'        => min(100, $pct),
-            'progresoLabel'      => __('Sesiones usadas', 'terranima-profile'),
-            'detalle'            => sprintf(
-                /* translators: 1: used sessions, 2: total sessions */
-                __('Has usado %1$d de %2$d sesiones', 'terranima-profile'),
-                min($usadas, $total),
-                $total
-            ),
+            'progresoLabel'      => $progreso_label,
+            'detalle'            => $detalle,
         );
     }
 
@@ -351,14 +372,19 @@ final class Terranima_Planes
             return new WP_Error('terranima_plan_agotado', self::mensaje_sin_cupo($servicio), array('status' => 409));
         }
 
-        $total = max(1, (int) get_post_meta($plan_id, self::META_SESIONES_TOTAL, true));
-        $updated = self::increment_usadas($plan_id, $total);
-        if (!$updated) {
-            return new WP_Error('terranima_plan_agotado', self::mensaje_sin_cupo($servicio), array('status' => 409));
-        }
+        if (self::es_servicio_plan($servicio)) {
+            self::increment_usadas_sin_tope($plan_id);
+            update_post_meta($plan_id, self::META_ESTADO, self::ESTADO_ACTIVO);
+        } else {
+            $total = max(1, (int) get_post_meta($plan_id, self::META_SESIONES_TOTAL, true));
+            $updated = self::increment_usadas($plan_id, $total);
+            if (!$updated) {
+                return new WP_Error('terranima_plan_agotado', self::mensaje_sin_cupo($servicio), array('status' => 409));
+            }
 
-        $usadas = (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true);
-        update_post_meta($plan_id, self::META_ESTADO, $usadas >= $total ? self::ESTADO_AGOTADO : self::ESTADO_ACTIVO);
+            $usadas = (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true);
+            update_post_meta($plan_id, self::META_ESTADO, $usadas >= $total ? self::ESTADO_AGOTADO : self::ESTADO_ACTIVO);
+        }
 
         if ($cita_id > 0) {
             update_post_meta($cita_id, Terranima_Citas::META_PLAN_ID, $plan_id);
@@ -407,14 +433,10 @@ final class Terranima_Planes
             if (in_array($fecha, $ya, true)) {
                 continue;
             }
-            $total = max(1, (int) get_post_meta($plan_id, self::META_SESIONES_TOTAL, true));
-            if (!self::increment_usadas($plan_id, $total)) {
-                break;
-            }
+            self::increment_usadas_sin_tope($plan_id);
             $ya[] = $fecha;
             update_post_meta($plan_id, 'dogcafe_fechas', $ya);
-            $usadas = (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true);
-            update_post_meta($plan_id, self::META_ESTADO, $usadas >= $total ? self::ESTADO_AGOTADO : self::ESTADO_ACTIVO);
+            update_post_meta($plan_id, self::META_ESTADO, self::ESTADO_ACTIVO);
         }
     }
 
@@ -494,13 +516,13 @@ final class Terranima_Planes
     {
         switch ($servicio) {
             case self::SERVICIO_EDUCACION:
-                return __('No quedan sesiones de educación canina en el plan de acompañamiento.', 'terranima-profile');
+                return __('El Plan de Acompañamiento no está activo.', 'terranima-profile');
             case self::SERVICIO_NUTRICION:
-                return __('No quedan sesiones de nutrición.', 'terranima-profile');
+                return __('No hay plan ni bono de nutrición activo.', 'terranima-profile');
             case self::SERVICIO_BONO_DESARROLLO:
                 return __('No quedan sesiones en el bono de grupos de desarrollo.', 'terranima-profile');
             case self::SERVICIO_GRUPAL:
-                return __('No quedan sesiones de terapia de grupo.', 'terranima-profile');
+                return __('El Plan de Acompañamiento no está activo.', 'terranima-profile');
             default:
                 return __('No quedan sesiones para este servicio.', 'terranima-profile');
         }
@@ -645,9 +667,48 @@ final class Terranima_Planes
         if ($plan_id <= 0 || !self::vigente($plan_id)) {
             return 0;
         }
+        if (self::es_servicio_plan($servicio)) {
+            return $plan_id;
+        }
         $total = (int) get_post_meta($plan_id, self::META_SESIONES_TOTAL, true);
         $usadas = (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true);
         return $usadas < $total ? $plan_id : 0;
+    }
+
+    /**
+     * Educación, nutrición y Dog Café del plan se rigen por la fecha de fin, no por un cupo visible.
+     *
+     * @param string $servicio
+     * @return bool
+     */
+    public static function es_servicio_plan($servicio)
+    {
+        return in_array(
+            $servicio,
+            array(self::SERVICIO_EDUCACION, self::SERVICIO_NUTRICION, self::SERVICIO_GRUPAL),
+            true
+        );
+    }
+
+    /**
+     * @param string $inicio
+     * @param string $fin
+     * @param string $hoy
+     * @return int
+     */
+    private static function progreso_temporal($inicio, $fin, $hoy)
+    {
+        if ($inicio === '' || $fin === '') {
+            return 0;
+        }
+        $t0 = strtotime($inicio . ' 12:00:00');
+        $t1 = strtotime($fin . ' 12:00:00');
+        $tn = strtotime($hoy . ' 12:00:00');
+        if (!$t0 || !$t1 || $t1 <= $t0) {
+            return 0;
+        }
+        $pct = (int) round((($tn - $t0) / ($t1 - $t0)) * 100);
+        return max(0, min(100, $pct));
     }
 
     /**
@@ -705,6 +766,8 @@ final class Terranima_Planes
         }
         if ($fin !== '' && $fin < $hoy) {
             $estado = self::ESTADO_CADUCADO;
+        } elseif ($caduca) {
+            $estado = self::ESTADO_ACTIVO;
         } else {
             $estado = $usadas >= $total ? self::ESTADO_AGOTADO : self::ESTADO_ACTIVO;
         }
@@ -785,6 +848,17 @@ final class Terranima_Planes
         wp_cache_delete($plan_id, 'post_meta');
 
         return $affected === 1;
+    }
+
+    /**
+     * Suma uso interno del plan sin bloquear por un tope de sesiones.
+     *
+     * @param int $plan_id
+     */
+    private static function increment_usadas_sin_tope($plan_id)
+    {
+        $usadas = max(0, (int) get_post_meta($plan_id, self::META_SESIONES_USADAS, true));
+        update_post_meta($plan_id, self::META_SESIONES_USADAS, $usadas + 1);
     }
 
     /**

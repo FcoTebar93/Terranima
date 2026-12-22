@@ -327,6 +327,7 @@ export type ApiPlan = {
   sesionesTotal: number;
   sesionesUsadas: number;
   sesionesRestantes: number;
+  accesoPorCaducidad?: boolean;
   progresoPct: number;
   progresoLabel: string;
   detalle: string;
@@ -346,19 +347,36 @@ export function restantesParaCita(planes: ApiPlan[], tipo: string): number | nul
           : "";
   if (!servicio) return 0;
   const vigente = (p: ApiPlan) => p.estado !== "inactivo" && p.estado !== "caducado";
+  const disponible = (p: ApiPlan) => vigente(p) && (p.accesoPorCaducidad || p.sesionesRestantes > 0);
   if (servicio === "nutricion") {
-    const plan = planes.find(p => p.servicio === "nutricion" && vigente(p) && p.sesionesRestantes > 0);
-    if (plan) return plan.sesionesRestantes;
+    const plan = planes.find(p => p.servicio === "nutricion" && disponible(p));
+    if (plan) return plan.accesoPorCaducidad ? 1 : plan.sesionesRestantes;
     const bono = planes.find(p => p.servicio === "bono_nutricion" && vigente(p));
     return bono ? bono.sesionesRestantes : 0;
   }
   const item = planes.find(p => p.servicio === servicio && vigente(p));
-  return item ? item.sesionesRestantes : 0;
+  if (!item) return 0;
+  return item.accesoPorCaducidad ? 1 : item.sesionesRestantes;
 }
 
-export function textoCupo(tipo: string, restantes: number | null): string {
+export function textoCupo(tipo: string, restantes: number | null, planes: ApiPlan[] = []): string {
   if (restantes === null) {
     return "Cita individual de psicología: se paga aparte y no descuenta sesiones del plan ni del Dog Café.";
+  }
+  const servicio = tipo === "Grupo de desarrollo"
+    ? "bono_desarrollo"
+    : tipo === "Nutrición"
+      ? "nutricion"
+      : tipo === "Educación canina"
+        ? "educacion"
+        : tipo === "Dog café"
+          ? "terapia_grupal"
+          : "";
+  const planActivo = planes.find(p => p.servicio === servicio && p.accesoPorCaducidad && p.estado !== "caducado" && p.estado !== "inactivo");
+  if (planActivo) {
+    return planActivo.fechaFin
+      ? `Incluido en el Plan de Acompañamiento, vigente hasta el ${planActivo.fechaFin.split("-").reverse().join("/")}.`
+      : "Incluido en el Plan de Acompañamiento mientras el plan esté activo.";
   }
   const nombre = tipo === "Grupo de desarrollo"
     ? "del bono de grupos de desarrollo"
@@ -367,7 +385,7 @@ export function textoCupo(tipo: string, restantes: number | null): string {
       : tipo === "Dog café"
         ? "de terapia de grupo (Dog Café)"
         : "de educación canina";
-  if (restantes <= 0) return `No quedan sesiones ${nombre}. Se activan en la ficha de la familia.`;
+  if (restantes <= 0) return `No hay cupo ${nombre}. Se activa en la ficha de la familia.`;
   const unidad = restantes === 1 ? "sesión" : "sesiones";
   return `Quedan ${restantes} ${unidad} ${nombre}.`;
 }
@@ -411,8 +429,8 @@ export type ApiChat = {
   nombre: string;
   especialidad?: string;
   especialidadLabel?: string;
-  ambito: "familia" | "animal" | "equipo";
-  kind?: "cliente" | "equipo";
+  ambito: "familia" | "animal" | "equipo" | "dogcafe";
+  kind?: "cliente" | "equipo" | "dogcafe";
   animal: string | null;
   subtitulo: string;
   familiaUserId?: number;
@@ -445,6 +463,14 @@ export type ApiAnimal = {
   notasProfesional?: string;
   notasTutor?: string;
   foto?: string;
+  fase?: string;
+  faseLabel?: string;
+  faseInicio?: string;
+  faseSiguiente?: string;
+  faseSiguienteLabel?: string;
+  faseIndice?: number;
+  faseTotal?: number;
+  diarioUrl?: string;
 };
 
 export type ApiProfesionalEquipo = {
@@ -574,6 +600,9 @@ export type AnimalPayload = {
   color?: string;
   peso?: string;
   notasProfesional?: string;
+  fase?: string;
+  faseInicio?: string;
+  diarioUrl?: string;
 };
 
 export async function createAnimal(input: AnimalPayload): Promise<ApiAnimal> {
@@ -589,6 +618,9 @@ export async function createAnimal(input: AnimalPayload): Promise<ApiAnimal> {
       color: input.color,
       peso: input.peso,
       notasProfesional: input.notasProfesional,
+      fase: input.fase,
+      faseInicio: input.faseInicio,
+      diarioUrl: input.diarioUrl,
     }),
   });
 }
@@ -606,6 +638,9 @@ export async function updateAnimal(id: string, patch: Partial<AnimalPayload> & P
       peso: patch.peso,
       notasProfesional: patch.notasProfesional,
       notasTutor: patch.notasTutor,
+      fase: patch.fase,
+      faseInicio: patch.faseInicio,
+      diarioUrl: patch.diarioUrl,
     }),
   });
 }

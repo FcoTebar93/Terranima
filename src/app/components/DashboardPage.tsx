@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, Clock, ChevronDown, FileCheck, User, ChevronRight, Users } from "lucide-react";
-import { brand } from "../brand";
+import { brand, fasePlanIndice, fasePlanLabel, fasePlanSiguiente, fasesPlan } from "../brand";
 import { fetchCitas, fetchAnimales, fetchPlanes, type ApiCita, type ApiPlan } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
 import { citasDemoIniciales } from "../demoData";
+import logoHuella from "../../assets/logo-huella.png";
 
 interface Animal {
   id: string;
@@ -13,11 +14,14 @@ interface Animal {
   edad: string;
   color: string;
   inicial: string;
+  fase?: string;
+  faseInicio?: string;
+  diarioUrl?: string;
 }
 
 const animales: Animal[] = [
-  { id: "1", nombre: "Luna", especie: "gato", raza: "Europea común", edad: "4 años", color: brand.ciruela, inicial: "L" },
-  { id: "2", nombre: "Rocky", especie: "perro", raza: "Labrador Retriever", edad: "2 años", color: brand.mostaza, inicial: "R" },
+  { id: "1", nombre: "Luna", especie: "gato", raza: "Europea común", edad: "4 años", color: brand.ciruela, inicial: "L", fase: "planteamiento", faseInicio: "2026-11-10" },
+  { id: "2", nombre: "Rocky", especie: "perro", raza: "Labrador Retriever", edad: "2 años", color: brand.mostaza, inicial: "R", fase: "evaluacion_integrativa", faseInicio: "2026-12-01", diarioUrl: "https://docs.google.com/spreadsheets/" },
 ];
 
 interface Acompanamiento {
@@ -38,16 +42,16 @@ interface Acompanamiento {
 const acompanamientos: Acompanamiento[] = [
   {
     id: "plan",
-    titulo: "Plan familiar anual",
-    subtitulo: "Vigente hasta dic. 2026",
+    titulo: "Plan de Acompañamiento",
+    subtitulo: "Vigente hasta el 31 de diciembre de 2026",
     estado: "activo",
     tipo: "plan",
-    progresoLabel: "Tiempo transcurrido",
+    progresoLabel: "Tiempo del plan",
     progresoPct: 57,
     progresoValor: "57%",
-    detalle: "Quedan 5 meses · Hasta 31/12/2026",
-    metaIzq: { label: "Inicio", valor: "01/01/2026" },
-    metaDer: { label: "Fin", valor: "31/12/2026" },
+    detalle: "Acceso hasta el 31 de diciembre de 2026",
+    metaIzq: { label: "Inicio", valor: "01 ene 2026" },
+    metaDer: { label: "Caduca", valor: "31 dic 2026" },
   },
   {
     id: "bono",
@@ -115,7 +119,31 @@ function etiquetaDias(dias: number) {
   return `En ${dias} días`;
 }
 
+function formatFechaCorta(iso?: string) {
+  if (!iso) return "—";
+  return new Date(iso + "T12:00:00").toLocaleDateString("es-ES", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 function mapApiPlan(p: ApiPlan): Acompanamiento {
+  if (p.accesoPorCaducidad) {
+    return {
+      id: p.id,
+      titulo: "Plan de Acompañamiento",
+      subtitulo: p.subtitulo || "Vigencia de 12 meses",
+      estado: p.estado === "caducado" ? "caducado" : "activo",
+      tipo: "plan",
+      progresoLabel: p.progresoLabel || "Tiempo del plan",
+      progresoPct: p.progresoPct,
+      progresoValor: `${p.progresoPct}%`,
+      detalle: p.detalle,
+      metaIzq: { label: "Inicio", valor: formatFechaCorta(p.fechaInicio) },
+      metaDer: { label: "Caduca", valor: formatFechaCorta(p.fechaFin) },
+    };
+  }
   return {
     id: p.id,
     titulo: p.titulo || "Bono de sesiones",
@@ -131,6 +159,12 @@ function mapApiPlan(p: ApiPlan): Acompanamiento {
   };
 }
 
+function planesParaFamilia(list: ApiPlan[]): Acompanamiento[] {
+  const plan = list.find(p => p.accesoPorCaducidad && p.estado !== "inactivo");
+  const bonos = list.filter(p => !p.accesoPorCaducidad).map(mapApiPlan);
+  return plan ? [mapApiPlan(plan), ...bonos] : bonos;
+}
+
 interface DashboardPageProps {
   onNavigate: (section: "citas" | "informes" | "chat") => void;
   userName: string;
@@ -139,7 +173,7 @@ interface DashboardPageProps {
   dogcafeGrupoNombre?: string;
 }
 
-export function DashboardPage({ onNavigate, userName, dogcafePendienteAsignacion, dogcafeGrupoNombre }: DashboardPageProps) {
+export function DashboardPage({ onNavigate, userName, numeroSocio, dogcafePendienteAsignacion, dogcafeGrupoNombre }: DashboardPageProps) {
   const wpMode = isWpEmbedded();
   const [animalesLista, setAnimalesLista] = useState<Animal[]>(wpMode ? [] : animales);
   const [selectedAnimal, setSelectedAnimal] = useState<Animal | null>(wpMode ? null : animales[0]);
@@ -161,7 +195,7 @@ export function DashboardPage({ onNavigate, userName, dogcafePendienteAsignacion
       });
     fetchPlanes()
       .then(list => {
-        if (!cancelled) setPlanes(list.map(mapApiPlan));
+        if (!cancelled) setPlanes(planesParaFamilia(list));
       })
       .catch(() => {
         if (!cancelled) setPlanes([]);
@@ -177,6 +211,9 @@ export function DashboardPage({ onNavigate, userName, dogcafePendienteAsignacion
           edad: a.edad ? `${a.edad} años` : "",
           color: [brand.ciruela, brand.mostaza, brand.azulNoche][i % 3],
           inicial: (a.nombre || "?").charAt(0).toUpperCase(),
+          fase: a.fase,
+          faseInicio: a.faseInicio,
+          diarioUrl: a.diarioUrl,
         }));
         setAnimalesLista(mapped);
         setSelectedAnimal(mapped[0] ?? null);
@@ -192,6 +229,10 @@ export function DashboardPage({ onNavigate, userName, dogcafePendienteAsignacion
   }, [wpMode]);
 
   const primerNombre = userName.split(" ")[0] || "hola";
+  const planActivo = planes.some(p => p.tipo === "plan" && p.estado === "activo");
+  const faseActual = selectedAnimal?.fase || "evaluacion_integrativa";
+  const faseSiguiente = fasePlanSiguiente(faseActual);
+  const fasePct = Math.round(((fasePlanIndice(faseActual) + 1) / fasesPlan.length) * 100);
   const fechaHoy = new Date().toLocaleDateString("es-ES", {
     weekday: "long",
     day: "numeric",
@@ -306,6 +347,88 @@ export function DashboardPage({ onNavigate, userName, dogcafePendienteAsignacion
           </p>
         )}
       </div>
+
+      {planActivo && selectedAnimal && (
+        <div
+          className="rounded-lg overflow-hidden"
+          style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}
+        >
+          <div className="px-5 py-3" style={{ borderBottom: `1px solid ${brand.border}` }}>
+            <span
+              className="text-xs font-medium uppercase tracking-widest"
+              style={{ color: brand.ciruela, letterSpacing: "0.1em" }}
+            >
+              Fase del plan · {selectedAnimal.nombre}
+            </span>
+          </div>
+          <div className="p-4 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded p-3" style={{ background: brand.crema }}>
+                <p className="text-xs" style={{ color: brand.carbonMuted }}>Fase actual</p>
+                <p className="text-sm font-semibold mt-1" style={{ color: brand.ciruela }}>{fasePlanLabel(faseActual)}</p>
+                <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
+                  Desde {formatFechaCorta(selectedAnimal.faseInicio)}
+                </p>
+              </div>
+              <div className="rounded p-3" style={{ background: brand.crema }}>
+                <p className="text-xs" style={{ color: brand.carbonMuted }}>Siguiente fase</p>
+                <p className="text-sm font-semibold mt-1" style={{ color: brand.azulNoche }}>
+                  {faseSiguiente ? faseSiguiente.label : "Plan consolidado"}
+                </p>
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs" style={{ color: brand.carbonMuted }}>Recorrido del plan</span>
+                <span className="text-xs font-semibold" style={{ color: brand.azulNoche }}>
+                  {fasePlanIndice(faseActual) + 1} / {fasesPlan.length}
+                </span>
+              </div>
+              <div className="h-2 rounded-full overflow-hidden" style={{ background: brand.crema }}>
+                <div className="h-full rounded-full" style={{ width: `${fasePct}%`, background: brand.mostaza }} />
+              </div>
+            </div>
+            {selectedAnimal.diarioUrl ? (
+              <a
+                href={selectedAnimal.diarioUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex text-xs font-medium"
+                style={{ color: brand.ciruela }}
+              >
+                Abrir diario de seguimiento
+              </a>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {planActivo && (
+        <div
+          className="rounded-lg p-5 flex flex-col sm:flex-row sm:items-center gap-4"
+          style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}
+        >
+          <img src={logoHuella} alt="Clínica Veterinaria Huella" className="h-10 w-auto object-contain" />
+          <div className="flex-1 min-w-0">
+            <p className="font-display text-sm font-semibold" style={{ color: brand.ciruela }}>
+              La Huella de Terrànima
+            </p>
+            <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>
+              Con el Plan de Acompañamiento, las consultas en Clínica Veterinaria Huella tienen descuento.
+              {numeroSocio ? ` Indica el número de socio ${numeroSocio}.` : " Indica tu número de socio en la clínica."}
+            </p>
+          </div>
+          <a
+            href="https://clinicahuella.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-semibold flex-shrink-0"
+            style={{ color: brand.ciruela }}
+          >
+            Ver clínica
+          </a>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div

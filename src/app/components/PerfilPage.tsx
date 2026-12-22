@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { Edit2, Check, X, Camera } from "lucide-react";
-import { brand, UserRole, especiesAnimal } from "../brand";
+import { brand, UserRole, especiesAnimal, fasePlanLabel } from "../brand";
 import { formatPeso, pesoNumero } from "../format";
 import { fetchAnimales, updateAnimal, TerranimaApiError, type ApiAnimal } from "../api/terranima";
 import { isWpEmbedded } from "../wpConfig";
@@ -20,6 +20,9 @@ interface Animal {
   avatarColor: string;
   inicial: string;
   foto?: string;
+  fase?: string;
+  faseInicio?: string;
+  diarioUrl?: string;
 }
 
 /** Campos que el tutor puede editar; el profesional puede editar todos */
@@ -40,6 +43,8 @@ const animalesData: Animal[] = [
     notasTutor: "Prefiere comida húmeda por la mañana. Evita el contacto con otros gatos en el patio.",
     avatarColor: brand.ciruela,
     inicial: "L",
+    fase: "planteamiento",
+    faseInicio: "2026-11-10",
   },
   {
     id: "2",
@@ -55,6 +60,9 @@ const animalesData: Animal[] = [
     notasTutor: "Muy activo; necesita paseos largos. Se pone nervioso con truenos.",
     avatarColor: brand.mostaza,
     inicial: "R",
+    fase: "evaluacion_integrativa",
+    faseInicio: "2026-12-01",
+    diarioUrl: "https://docs.google.com/spreadsheets/",
   },
 ];
 
@@ -77,6 +85,9 @@ function mapApiAnimal(a: ApiAnimal, index: number): Animal {
     avatarColor: avatarColors[index % avatarColors.length],
     inicial: nombre.charAt(0).toUpperCase(),
     foto: a.foto || undefined,
+    fase: a.fase,
+    faseInicio: a.faseInicio,
+    diarioUrl: a.diarioUrl,
   };
 }
 
@@ -440,6 +451,21 @@ export function PerfilPage({ role = "tutor" }: PerfilPageProps) {
           })}
         </div>
       </div>
+
+      {animal.fase && (
+        <div className="rounded-lg px-5 py-4" style={{ background: brand.cremaCard, border: `1px solid ${brand.border}` }}>
+          <p className="text-xs uppercase tracking-widest" style={{ color: brand.ciruela, letterSpacing: "0.1em" }}>Fase del plan</p>
+          <p className="text-sm font-semibold mt-1" style={{ color: brand.carbon }}>{fasePlanLabel(animal.fase)}</p>
+          {animal.faseInicio ? (
+            <p className="text-xs mt-1" style={{ color: brand.carbonMuted }}>Desde {animal.faseInicio.split("-").reverse().join("/")}</p>
+          ) : null}
+          {animal.diarioUrl ? (
+            <a href={animal.diarioUrl} target="_blank" rel="noreferrer" className="inline-flex text-xs font-medium mt-2" style={{ color: brand.ciruela }}>
+              Abrir diario de seguimiento
+            </a>
+          ) : null}
+        </div>
+      )}
 
       <p className="text-xs text-center pb-2" style={{ color: brand.carbonFaint }}>
         {saving

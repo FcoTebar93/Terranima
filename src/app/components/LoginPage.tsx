@@ -11,6 +11,7 @@ import {
 } from "../brand";
 import { login as apiLogin, TerranimaApiError } from "../api/terranima";
 import { getWpConfig, isWpEmbedded } from "../wpConfig";
+import logoTerranima from "../../assets/logo-terranima.png";
 
 /** Usuario de sesión; `tipo` discrimina la vista (1 usuario, 2 profesional). */
 export interface AppUser {
@@ -37,6 +38,8 @@ interface CuentaDemo {
   numeroSocio: string;
   direccion: string;
   especialidad?: Especialidad;
+  dogcafeGrupoId?: string;
+  dogcafeGrupoNombre?: string;
 }
 
 /** Cuentas de prueba locales (Vite y WordPress). Contraseña: 1234 */
@@ -48,6 +51,8 @@ const cuentasDemo: CuentaDemo[] = [
     tipo: TIPO_USUARIO,
     numeroSocio: "TA-2026-00482",
     direccion: "Carrer de la Pau 12, 08001 Barcelona",
+    dogcafeGrupoId: "a",
+    dogcafeGrupoNombre: "Grupo A",
   },
   {
     email: "carlos@ejemplo.com",
@@ -135,6 +140,8 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         numeroSocio: cuenta.numeroSocio,
         direccion: cuenta.direccion,
         especialidad: cuenta.especialidad,
+        dogcafeGrupoId: cuenta.dogcafeGrupoId,
+        dogcafeGrupoNombre: cuenta.dogcafeGrupoNombre,
       });
     } catch (err) {
       if (err instanceof TerranimaApiError) {
@@ -153,23 +160,13 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         className="px-8 py-5 flex items-center gap-3"
         style={{ borderBottom: `1px solid ${brand.border}` }}
       >
-        <div
-          className="w-9 h-9 rounded-full flex items-center justify-center font-display text-sm font-semibold"
-          style={{ background: brand.mostaza, color: brand.carbon }}
+        <img src={logoTerranima} alt="Terrànima" className="h-9 w-auto object-contain" />
+        <span
+          className="text-xs uppercase tracking-widest hidden sm:inline"
+          style={{ color: brand.carbonMuted, letterSpacing: "0.1em" }}
         >
-          T
-        </div>
-        <div>
-          <span className="font-display text-lg font-semibold" style={{ color: brand.ciruela }}>
-            Terrànima
-          </span>
-          <span
-            className="text-xs ml-3 uppercase tracking-widest hidden sm:inline"
-            style={{ color: brand.carbonMuted, letterSpacing: "0.1em" }}
-          >
-            Cuidado integrativo para familias multiespecie
-          </span>
-        </div>
+          Cuidado integrativo para familias multiespecie
+        </span>
       </header>
 
       <div className="flex-1 flex items-center justify-center px-4 py-12">

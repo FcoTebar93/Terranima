@@ -331,7 +331,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
     const tipoSesion = form.tipo || especialidad;
     const cupoCrear = wpMode ? (planesFamilia === null ? null : restantesParaCita(planesFamilia, tipoSesion)) : null;
     if (cupoCrear === 0) {
-      setError(textoCupo(tipoSesion, 0));
+      setError(textoCupo(tipoSesion, 0, planesFamilia ?? []));
       return;
     }
     const soloProfesional = esCitaSoloProfesional(tipoSesion);
@@ -925,7 +925,7 @@ export function ProfCitasPage({ especialidad, profesionalNombre, onPendingCountC
                 ? `Queda confirmada en la agenda de ${especialidad}`
                 : planesFamilia === null
                   ? "Consultando las sesiones de esta familia…"
-                  : textoCupo(form.tipo || especialidad, restantesParaCita(planesFamilia, form.tipo || especialidad))}
+                  : textoCupo(form.tipo || especialidad, restantesParaCita(planesFamilia, form.tipo || especialidad), planesFamilia ?? [])}
             </p>
           </div>
           {formSent ? (

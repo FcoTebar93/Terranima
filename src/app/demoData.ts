@@ -13,6 +13,9 @@ export interface AnimalFicha {
   notasProfesional: string;
   notasTutor: string;
   foto?: string;
+  fase?: string;
+  faseInicio?: string;
+  diarioUrl?: string;
 }
 
 export interface ProfesionalEquipo {
@@ -30,11 +33,14 @@ export interface FamiliaDemo {
   numeroSocio?: string;
   animales: AnimalFicha[];
   equipo?: ProfesionalEquipo[];
+  dogcafeGrupoId?: string;
+  dogcafeGrupoNombre?: string;
 }
 
 export const equipoDemo: ProfesionalEquipo[] = [
   { id: "p-edu", nombre: "Laura Vidal", especialidad: "Educación canina" },
   { id: "p-nut", nombre: "Noelia Serra", especialidad: "Nutrición" },
+  { id: "p-psi", nombre: "Clara Rius", especialidad: "Psicología" },
 ];
 
 export const familiasDemo: FamiliaDemo[] = [
@@ -45,6 +51,8 @@ export const familiasDemo: FamiliaDemo[] = [
     email: "maria@ejemplo.com",
     direccion: "Carrer de la Pau 12, 08001 Barcelona",
     numeroSocio: "TA-2026-00482",
+    dogcafeGrupoId: "a",
+    dogcafeGrupoNombre: "Grupo A",
     equipo: equipoDemo,
     animales: [
       {
@@ -59,6 +67,9 @@ export const familiasDemo: FamiliaDemo[] = [
         peso: "4,2 kg",
         notasProfesional: "Alergia leve a ciertos piensos con cereales. Dieta hipoalergénica recomendada.",
         notasTutor: "Prefiere comida húmeda por la mañana. Evita el contacto con otros gatos en el patio.",
+        fase: "planteamiento",
+        faseInicio: "2026-11-10",
+        diarioUrl: "",
       },
       {
         id: "a2",
@@ -72,6 +83,9 @@ export const familiasDemo: FamiliaDemo[] = [
         peso: "28,5 kg",
         notasProfesional: "En seguimiento por episodio de gastroenteritis julio 2026. Evolución favorable.",
         notasTutor: "Muy activo; necesita paseos largos. Se pone nervioso con truenos.",
+        fase: "evaluacion_integrativa",
+        faseInicio: "2026-12-01",
+        diarioUrl: "https://docs.google.com/spreadsheets/",
       },
     ],
   },
@@ -113,6 +127,7 @@ export interface CitaDemo {
   estado: "confirmada" | "pendiente" | "completada" | "cancelada" | "rechazada";
   notas?: string;
   soloProfesional?: boolean;
+  fija?: boolean;
 }
 
 export const citasDemoIniciales: CitaDemo[] = [
@@ -150,6 +165,18 @@ export const citasDemoIniciales: CitaDemo[] = [
     tutor: "María García López",
     estado: "pendiente",
     notas: "Seguimiento dieta hipoalergénica.",
+  },
+  {
+    id: "9",
+    fecha: "2026-08-20",
+    hora: "17:00",
+    tipo: "Psicología",
+    profesional: "Psicología",
+    animal: "Rocky",
+    familia: "Familia García López",
+    tutor: "María García López",
+    estado: "pendiente",
+    notas: "Cita individual: convivencia y ruidos en casa.",
   },
   {
     id: "5",

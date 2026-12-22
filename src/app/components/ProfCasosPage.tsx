@@ -3,7 +3,7 @@ import {
   ArrowLeft, CalendarPlus, Camera, Check, Edit2, FileText, Heart, Mail, MapPin, MessageSquare,
   Plus, Search, Trash2, Users, X,
 } from "lucide-react";
-import { brand, Especialidad, especiesAnimal } from "../brand";
+import { brand, Especialidad, especiesAnimal, fasePlanLabel, fasesPlan } from "../brand";
 import { formatPeso, pesoNumero } from "../format";
 import { familiasDemo, type AnimalFicha, type FamiliaDemo, type ProfesionalEquipo } from "../demoData";
 import {
@@ -61,6 +61,9 @@ function mapApi(f: ApiFamilia): Caso {
       notasProfesional: a.notasProfesional ?? "",
       notasTutor: a.notasTutor ?? "",
       foto: a.foto,
+      fase: a.fase,
+      faseInicio: a.faseInicio,
+      diarioUrl: a.diarioUrl,
     })),
     equipo: (f.equipo ?? [])
       .filter(p => p.especialidad !== "Terapia familiar")
@@ -84,6 +87,8 @@ function fromDemo(f: FamiliaDemo): Caso {
     numeroSocio: f.numeroSocio,
     animales: f.animales,
     equipo: f.equipo ?? [],
+    dogcafeGrupoId: f.dogcafeGrupoId ?? "",
+    dogcafeGrupoNombre: f.dogcafeGrupoNombre ?? "",
   };
 }
 
@@ -126,12 +131,23 @@ const animalVacio: Omit<AnimalFicha, "id"> = {
   peso: "",
   notasProfesional: "",
   notasTutor: "",
+  fase: "evaluacion_integrativa",
+  diarioUrl: "",
 };
 
 export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: ProfCasosPageProps) {
   const wpMode = isWpEmbedded();
   const [casos, setCasos] = useState<Caso[]>(() => (wpMode ? [] : familiasDemo.map(fromDemo)));
-  const [dogcafeGrupos, setDogcafeGrupos] = useState<DogcafeGrupo[]>([]);
+  const [dogcafeGrupos, setDogcafeGrupos] = useState<DogcafeGrupo[]>(() =>
+    wpMode
+      ? []
+          : "ABCDEFGHIJ".split("").map(letra => ({
+          id: letra.toLowerCase(),
+          nombre: `Grupo ${letra}`,
+          etiqueta: `Grupo ${letra}`,
+          ocupacionLabel: letra === "A" ? "1/15" : "0/15",
+        }))
+  );
   const [guardandoGrupo, setGuardandoGrupo] = useState(false);
   const puedeAsignarDogcafe = especialidad === "Educación canina" || especialidad === "Psicología";
   const [loading, setLoading] = useState(wpMode);
@@ -241,6 +257,7 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
     const patch: Partial<AnimalFicha> = { [editando]: valor };
     if (editando === "fechaNacimiento") patch.edad = edadFrom(valorEdit);
     if (editando === "sexo") patch.sexo = valorEdit === "macho" ? "macho" : "hembra";
+    if (editando === "fase") patch.faseInicio = new Date().toISOString().slice(0, 10);
     setEditando(null);
     if (wpMode) {
       try {
@@ -294,6 +311,8 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
           color: payload.color,
           peso: payload.peso,
           notasProfesional: payload.notasProfesional,
+          fase: payload.fase,
+          diarioUrl: payload.diarioUrl,
         });
         const ficha: AnimalFicha = {
           id: created.id,
@@ -308,6 +327,9 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
           notasProfesional: created.notasProfesional ?? "",
           notasTutor: created.notasTutor ?? "",
           foto: created.foto,
+          fase: created.fase,
+          faseInicio: created.faseInicio,
+          diarioUrl: created.diarioUrl,
         };
         setCasos(prev => prev.map(c => c.id === caso.id ? { ...c, animales: [...c.animales, ficha] } : c));
         setAnimalId(ficha.id);
@@ -677,6 +699,8 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                 { label: "Color / capa", key: "color" as const, tipo: "text" as const },
                 { label: "Peso (kg)", key: "peso" as const, tipo: "text" as const },
                 { label: "Nacimiento", key: "fechaNacimiento" as const, tipo: "date" as const },
+                { label: "Fase del plan", key: "fase" as const, tipo: "select" as const, opciones: fasesPlan.map(f => f.id) },
+                { label: "Diario de seguimiento", key: "diarioUrl" as const, tipo: "text" as const },
                 { label: "Notas del equipo", key: "notasProfesional" as const, tipo: "textarea" as const },
                 { label: "Notas de tutor/a", key: "notasTutor" as const, tipo: "textarea" as const, soloLectura: true },
               ]).map(campo => {
@@ -688,7 +712,11 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                     ? (raw === "macho" ? "Macho" : "Hembra")
                     : campo.key === "peso"
                       ? (formatPeso(String(raw || "")) || "—")
-                      : (String(raw || "") || "—");
+                      : campo.key === "fase"
+                        ? fasePlanLabel(String(raw || ""))
+                        : campo.key === "diarioUrl" && raw
+                          ? String(raw)
+                          : (String(raw || "") || "—");
                 const isNotas = campo.tipo === "textarea";
                 const soloLectura = "soloLectura" in campo && campo.soloLectura;
                 return (
@@ -715,7 +743,7 @@ export function ProfCasosPage({ especialidad, profesionalNombre, onAction }: Pro
                             >
                               {campo.opciones?.map(o => (
                                 <option key={o} value={o}>
-                                  {o === "macho" ? "Macho" : o === "hembra" ? "Hembra" : o}
+                                  {o === "macho" ? "Macho" : o === "hembra" ? "Hembra" : campo.key === "fase" ? fasePlanLabel(o) : o}
                                 </option>
                               ))}
                             </select>

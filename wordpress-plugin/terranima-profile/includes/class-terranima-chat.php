@@ -37,6 +37,7 @@ final class Terranima_Chat
         $ambito = (string) $row['ambito'];
         $animal = !empty($row['animal_nombre']) ? (string) $row['animal_nombre'] : null;
         $is_equipo = $ambito === 'equipo';
+        $is_dogcafe = $ambito === 'dogcafe';
 
         $user_id = get_current_user_id();
         $tipo = Terranima_Auth::get_tipo();
@@ -49,16 +50,41 @@ final class Terranima_Chat
                 $participantes[] = $miembro['nombre'] . ' · ' . $miembro['especialidad'];
             }
         }
+        if ($is_dogcafe && class_exists('Terranima_Dogcafe')) {
+            foreach (Terranima_Dogcafe::familia_ids_del_grupo($especialidad_slug) as $fid) {
+                $fu = get_user_by('id', $fid);
+                if ($fu) {
+                    $participantes[] = (string) get_user_meta($fid, Terranima_Roles::META_NOMBRE_FAMILIA, true) ?: Terranima_Auth::get_display_name($fu);
+                }
+            }
+        }
+
+        $nombre_chat = $especialidad;
+        $label_chat = $especialidad;
+        $subtitulo = 'Chat familiar';
+        $kind = 'cliente';
+        if ($is_equipo) {
+            $nombre_chat = $familia_nombre ?: 'Caso';
+            $label_chat = 'Equipo';
+            $subtitulo = 'Chat del equipo';
+            $kind = 'equipo';
+        } elseif ($is_dogcafe) {
+            $grupo = class_exists('Terranima_Dogcafe') ? Terranima_Dogcafe::grupo($especialidad_slug) : null;
+            $nombre_chat = $grupo && !empty($grupo['nombre']) ? ('Dog Café · ' . $grupo['nombre']) : 'Dog Café';
+            $label_chat = 'Dog Café';
+            $subtitulo = 'Chat del grupo';
+            $kind = 'dogcafe';
+        }
 
         $payload = array(
             'id'               => (string) $row['id'],
-            'nombre'           => $is_equipo ? ($familia_nombre ?: 'Caso') : $especialidad,
+            'nombre'           => $nombre_chat,
             'especialidad'     => $is_equipo ? 'caso' : $especialidad_slug,
-            'especialidadLabel'=> $is_equipo ? 'Equipo' : $especialidad,
+            'especialidadLabel'=> $label_chat,
             'ambito'           => $ambito,
-            'kind'             => $is_equipo ? 'equipo' : 'cliente',
+            'kind'             => $kind,
             'animal'           => $animal,
-            'subtitulo'        => $is_equipo ? 'Chat del equipo' : 'Chat familiar',
+            'subtitulo'        => $subtitulo,
             'participantes'    => $participantes,
             'familiaUserId'    => $familia_id ?: null,
             'familiaNombre'    => $familia_nombre,
@@ -116,12 +142,23 @@ final class Terranima_Chat
             if (!empty($familia_ids)) {
                 $caso_sql = implode(',', array_map('intval', $familia_ids));
             }
+            $grupos_visibles = self::grupos_dogcafe_visibles($user);
+            foreach ($grupos_visibles as $gid) {
+                self::ensure_dogcafe($gid);
+            }
+            $grupo_sql = "'-'";
+            if (!empty($grupos_visibles)) {
+                $grupo_sql = implode(',', array_map(function ($gid) {
+                    return "'" . esc_sql($gid) . "'";
+                }, $grupos_visibles));
+            }
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $rows = $wpdb->get_results(
                 $wpdb->prepare(
                     "SELECT id, familia_user_id, ambito FROM {$table}
-                    WHERE (especialidad = %s AND ambito <> 'equipo' AND familia_user_id IN ({$caso_sql}))
+                    WHERE (especialidad = %s AND ambito <> 'equipo' AND ambito <> 'dogcafe' AND familia_user_id IN ({$caso_sql}))
                        OR (ambito = 'equipo' AND (peer_user_id IS NULL OR peer_user_id = 0) AND familia_user_id IN ({$caso_sql}))
+                       OR (ambito = 'dogcafe' AND especialidad IN ({$grupo_sql}))
                     ORDER BY updated_at DESC LIMIT 100",
                     $esp
                 ),
@@ -132,11 +169,20 @@ final class Terranima_Chat
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $rows = $wpdb->get_results(
                 $wpdb->prepare(
-                    "SELECT id FROM {$table} WHERE familia_user_id = %d AND ambito <> 'equipo' ORDER BY updated_at DESC LIMIT 100",
+                    "SELECT id FROM {$table} WHERE familia_user_id = %d AND ambito <> 'equipo' AND ambito <> 'dogcafe' ORDER BY updated_at DESC LIMIT 100",
                     (int) $user->ID
                 ),
                 ARRAY_A
             );
+            if (class_exists('Terranima_Dogcafe')) {
+                $grupo = Terranima_Dogcafe::grupo_id_de_familia((int) $user->ID);
+                if ($grupo !== '' && Terranima_Dogcafe::familia_tiene_plan_grupal((int) $user->ID)) {
+                    $dog_id = self::ensure_dogcafe($grupo);
+                    if ($dog_id > 0) {
+                        $rows[] = array('id' => $dog_id);
+                    }
+                }
+            }
         }
 
         $out = array();
@@ -192,6 +238,78 @@ final class Terranima_Chat
         );
 
         return (int) $wpdb->insert_id;
+    }
+
+    /**
+     * Un chat por grupo Dog Café. Lo ven las familias del grupo y el equipo que las acompaña.
+     *
+     * @param string $grupo_id
+     * @return int
+     */
+    public static function ensure_dogcafe($grupo_id)
+    {
+        global $wpdb;
+
+        $grupo_id = sanitize_key((string) $grupo_id);
+        if ($grupo_id === '' || !class_exists('Terranima_Dogcafe') || !Terranima_Dogcafe::grupo($grupo_id)) {
+            return 0;
+        }
+
+        $table = Terranima_DB::table_conversations();
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $existing = $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT id FROM {$table} WHERE ambito = 'dogcafe' AND especialidad = %s ORDER BY id ASC LIMIT 1",
+                $grupo_id
+            )
+        );
+        if ($existing) {
+            return (int) $existing;
+        }
+
+        $grupo = Terranima_Dogcafe::grupo($grupo_id);
+        $now = current_time('mysql');
+        $wpdb->insert(
+            $table,
+            array(
+                'familia_user_id' => 0,
+                'especialidad'    => $grupo_id,
+                'ambito'          => 'dogcafe',
+                'animal_nombre'   => $grupo && !empty($grupo['nombre']) ? (string) $grupo['nombre'] : strtoupper($grupo_id),
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ),
+            array('%d', '%s', '%s', '%s', '%s', '%s')
+        );
+
+        return (int) $wpdb->insert_id;
+    }
+
+    /**
+     * @param WP_User $user
+     * @return string[]
+     */
+    public static function grupos_dogcafe_visibles($user)
+    {
+        if (!$user instanceof WP_User || !class_exists('Terranima_Dogcafe')) {
+            return array();
+        }
+        if (user_can($user, 'manage_options')) {
+            return Terranima_Dogcafe::letras();
+        }
+        $esp = (string) get_user_meta($user->ID, Terranima_Roles::META_ESPECIALIDAD, true);
+        if ($esp === 'psicologia') {
+            return Terranima_Dogcafe::letras();
+        }
+
+        $out = array();
+        foreach (Terranima_Asignaciones::familia_ids_for_profesional($user) as $fid) {
+            $gid = Terranima_Dogcafe::grupo_id_de_familia((int) $fid);
+            if ($gid !== '' && !in_array($gid, $out, true)) {
+                $out[] = $gid;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -260,7 +378,7 @@ final class Terranima_Chat
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $existing = $wpdb->get_var(
             $wpdb->prepare(
-                "SELECT id FROM {$table} WHERE familia_user_id = %d AND especialidad = %s AND ambito <> 'equipo' ORDER BY updated_at DESC, id DESC LIMIT 1",
+                "SELECT id FROM {$table} WHERE familia_user_id = %d AND especialidad = %s AND ambito <> 'equipo' AND ambito <> 'dogcafe' ORDER BY updated_at DESC, id DESC LIMIT 1",
                 $familia_id,
                 $especialidad
             )
@@ -308,7 +426,7 @@ final class Terranima_Chat
 
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $rows = $wpdb->get_results(
-            "SELECT id, familia_user_id, especialidad FROM {$table} WHERE ambito <> 'equipo' ORDER BY updated_at DESC, id DESC",
+            "SELECT id, familia_user_id, especialidad FROM {$table} WHERE ambito <> 'equipo' AND ambito <> 'dogcafe' ORDER BY updated_at DESC, id DESC",
             ARRAY_A
         );
         if (!$rows) {
@@ -519,6 +637,17 @@ final class Terranima_Chat
         }
 
         $tipo = Terranima_Auth::get_tipo($user);
+        if ((string) $row['ambito'] === 'dogcafe') {
+            $grupo = sanitize_key((string) $row['especialidad']);
+            if ($grupo === '' || !class_exists('Terranima_Dogcafe')) {
+                return false;
+            }
+            if ($tipo === Terranima_Roles::TIPO_PROFESIONAL || user_can($user, 'manage_options')) {
+                return in_array($grupo, self::grupos_dogcafe_visibles($user), true);
+            }
+            return Terranima_Dogcafe::grupo_id_de_familia((int) $user->ID) === $grupo
+                && Terranima_Dogcafe::familia_tiene_plan_grupal((int) $user->ID);
+        }
         if ((string) $row['ambito'] === 'equipo') {
             if ($tipo !== Terranima_Roles::TIPO_PROFESIONAL) {
                 return false;

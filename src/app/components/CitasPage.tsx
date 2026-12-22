@@ -40,6 +40,74 @@ const citasData: Cita[] = [
 
 const horarios = ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30", "16:00", "16:30", "17:00", "17:30"];
 
+const planesDemo: ApiPlan[] = [
+  {
+    id: "plan-edu",
+    titulo: "Plan de Acompañamiento",
+    subtitulo: "Educación canina",
+    tipo: "plan",
+    servicio: "educacion",
+    estado: "activo",
+    fechaInicio: "2026-01-01",
+    fechaFin: "2026-12-31",
+    sesionesTotal: 12,
+    sesionesUsadas: 4,
+    sesionesRestantes: 1,
+    accesoPorCaducidad: true,
+    progresoPct: 97,
+    progresoLabel: "Tiempo del plan",
+    detalle: "Acceso hasta el 31 de diciembre de 2026",
+  },
+  {
+    id: "plan-nut",
+    titulo: "Plan de Acompañamiento",
+    subtitulo: "Nutrición",
+    tipo: "plan",
+    servicio: "nutricion",
+    estado: "activo",
+    fechaInicio: "2026-01-01",
+    fechaFin: "2026-12-31",
+    sesionesTotal: 4,
+    sesionesUsadas: 1,
+    sesionesRestantes: 1,
+    accesoPorCaducidad: true,
+    progresoPct: 97,
+    progresoLabel: "Tiempo del plan",
+    detalle: "Acceso hasta el 31 de diciembre de 2026",
+  },
+  {
+    id: "plan-dc",
+    titulo: "Plan de Acompañamiento",
+    subtitulo: "Dog Café",
+    tipo: "plan",
+    servicio: "terapia_grupal",
+    estado: "activo",
+    fechaInicio: "2026-01-01",
+    fechaFin: "2026-12-31",
+    sesionesTotal: 12,
+    sesionesUsadas: 6,
+    sesionesRestantes: 1,
+    accesoPorCaducidad: true,
+    progresoPct: 97,
+    progresoLabel: "Tiempo del plan",
+    detalle: "Acceso hasta el 31 de diciembre de 2026",
+  },
+  {
+    id: "bono-des",
+    titulo: "Bono grupos de desarrollo",
+    subtitulo: "Sesiones grupales con el equipo",
+    tipo: "bono",
+    servicio: "bono_desarrollo",
+    estado: "activo",
+    sesionesTotal: 8,
+    sesionesUsadas: 2,
+    sesionesRestantes: 6,
+    progresoPct: 25,
+    progresoLabel: "Sesiones usadas",
+    detalle: "Has usado 2 de 8 sesiones",
+  },
+];
+
 function formatFecha(dateStr: string) {
   const d = new Date(dateStr + "T12:00:00");
   return d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -65,12 +133,9 @@ export function CitasPage({ dogcafePendienteAsignacion }: CitasPageProps = {}) {
     { nombre: "Luna", especie: "Gato" },
     { nombre: "Rocky", especie: "Perro" },
   ]);
-  const [sesionesRestantes, setSesionesRestantes] = useState<number | null>(wpMode ? null : 6);
-  const [planes, setPlanes] = useState<ApiPlan[] | null>(wpMode ? null : []);
+  const [planes, setPlanes] = useState<ApiPlan[] | null>(wpMode ? null : planesDemo);
 
-  const cupo = !wpMode
-    ? (!form.tipo || form.tipo === "Psicología" ? null : sesionesRestantes)
-    : (planes === null || !form.tipo ? null : restantesParaCita(planes, form.tipo));
+  const cupo = planes === null || !form.tipo ? null : restantesParaCita(planes, form.tipo);
   const hoy = fechaLocalIso();
   const maxFecha = sumarDiasIso(hoy, 30);
   const proximas = citas
@@ -143,7 +208,7 @@ export function CitasPage({ dogcafePendienteAsignacion }: CitasPageProps = {}) {
       return;
     }
     if (cupo === 0) {
-      setError(textoCupo(form.tipo, 0));
+      setError(textoCupo(form.tipo, 0, planes ?? []));
       return;
     }
     setSubmitting(true);
@@ -498,10 +563,10 @@ export function CitasPage({ dogcafePendienteAsignacion }: CitasPageProps = {}) {
             </h3>
             <p className="text-xs mt-0.5" style={{ color: brand.carbonMuted }}>
               {planes === null && form.tipo
-                ? "Consultando las sesiones…"
+                ? "Consultando el plan…"
                 : !form.tipo
                   ? "Cuéntanos qué necesitáis y el equipo te responderá"
-                  : textoCupo(form.tipo, cupo)}
+                  : textoCupo(form.tipo, cupo, planes ?? [])}
             </p>
           </div>
           {formSent ? (

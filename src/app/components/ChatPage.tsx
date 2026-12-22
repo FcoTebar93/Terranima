@@ -22,7 +22,7 @@ interface Mensaje {
   leido: boolean;
 }
 
-type AmbitoChat = "familia" | "animal";
+type AmbitoChat = "familia" | "animal" | "dogcafe";
 
 interface Chat {
   id: string;
@@ -86,6 +86,19 @@ const chatsIniciales: Chat[] = [
       { id: "2", texto: "Sí. Reservad una cita de Psicología y lo vemos con calma.", autor: "profesional", hora: "09:05", fecha: "2026-07-27", leido: true },
     ],
   },
+  {
+    id: "dogcafe-a",
+    nombre: "Dog Café · Grupo A",
+    subtitulo: "Chat del grupo",
+    ambito: "dogcafe",
+    animal: null,
+    familiaNombre: "Grupo A",
+    enLinea: true,
+    noLeidos: 0,
+    mensajes: [
+      { id: "1", texto: "Os dejo el enlace de la próxima sesión de Dog Café. Cualquier duda, escribid aquí al grupo.", autor: "profesional", hora: "10:00", fecha: "2026-07-27", leido: true },
+    ],
+  },
 ];
 
 function mapApiChat(c: ApiChat, keepMensajes = false): Chat {
@@ -93,7 +106,7 @@ function mapApiChat(c: ApiChat, keepMensajes = false): Chat {
     id: c.id,
     nombre: c.nombre || c.especialidadLabel || "Chat",
     subtitulo: c.subtitulo || "Chat familiar",
-    ambito: "familia",
+    ambito: c.ambito === "dogcafe" || c.kind === "dogcafe" ? "dogcafe" : "familia",
     animal: c.animal,
     familiaNombre: c.familiaNombre,
     mensajes: keepMensajes ? (c.mensajes || []) : (c.mensajes?.length ? c.mensajes : []),
@@ -401,7 +414,7 @@ export function ChatPage({
                     </span>
                   </div>
                   <p className="text-xs mt-0.5 truncate" style={{ color: brand.carbonMuted }}>
-                    {chat.familiaNombre || "Chat familiar"}
+                    {chat.ambito === "dogcafe" ? "Chat del grupo" : (chat.familiaNombre || "Chat familiar")}
                   </p>
                   <p
                     className="text-xs mt-1 truncate"

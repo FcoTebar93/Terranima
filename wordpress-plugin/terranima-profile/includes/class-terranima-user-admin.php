@@ -350,13 +350,13 @@ JS;
                         <input type="checkbox" name="terranima_plan_acompanamiento" value="1" <?php checked(!empty($servicios['plan'])); ?> />
                         <?php esc_html_e('Activar el plan', 'terranima-profile'); ?>
                     </label>
-                    <p class="description"><?php esc_html_e('Dura 12 meses desde el inicio. Nutrición queda en 4 sesiones y la terapia de grupo en 12. Dog Café descuenta de esas 12.', 'terranima-profile'); ?></p>
+                    <p class="description"><?php esc_html_e('Dura 12 meses desde el inicio. Mientras esté vigente, la familia accede a educación, nutrición y Dog Café. En el portal se muestra la fase del animal y la fecha de caducidad, no las sesiones pendientes.', 'terranima-profile'); ?></p>
                     <p>
-                        <label for="terranima_plan_educacion"><?php esc_html_e('Educación canina', 'terranima-profile'); ?></label>
+                        <label for="terranima_plan_educacion"><?php esc_html_e('Estimación interna de educación canina', 'terranima-profile'); ?></label>
                         <select name="terranima_plan_educacion" id="terranima_plan_educacion">
                             <?php foreach (array(8, 10, 12, 15) as $pack) : ?>
                                 <option value="<?php echo esc_attr((string) $pack); ?>" <?php selected((int) $servicios['educacion'], $pack); ?>>
-                                    <?php echo esc_html(sprintf('%d sesiones', $pack)); ?>
+                                    <?php echo esc_html(sprintf('%d sesiones (uso interno)', $pack)); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>

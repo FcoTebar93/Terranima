@@ -36,7 +36,7 @@ interface ChatProf {
   familiaNombre: string;
   tutor: string;
   direccion: string;
-  ambito: "familia" | "animal" | "equipo";
+  ambito: "familia" | "animal" | "equipo" | "dogcafe";
   kind: ProfChatKind;
   animal: string | null;
   peerId?: string;
@@ -81,7 +81,7 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
     kind: "equipo",
     animal: null,
     participantes: equipoDemo.map(p => `${p.nombre} · ${p.especialidad}`),
-    noLeidos: voces.some(v => v.nombre !== profesionalNombre) ? 1 : 0,
+      noLeidos: voces.some(v => v.nombre !== profesionalNombre) ? 1 : 0,
     mensajes: voces.map((v, i) => ({
       id: "e" + (i + 1),
       texto: v.texto,
@@ -93,6 +93,21 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
       fecha: "2026-07-26",
       leido: v.nombre === profesionalNombre,
     })),
+  };
+  const dogcafe: ChatProf = {
+    id: "dogcafe-a",
+    familiaId: "",
+    familiaNombre: "Dog Café · Grupo A",
+    tutor: "",
+    direccion: "",
+    ambito: "dogcafe",
+    kind: "dogcafe",
+    animal: null,
+    participantes: ["Familia García López", "Familia Ruiz Soto"],
+    mensajes: [
+      { id: "dc1", texto: "Os dejo el enlace de la próxima sesión de Dog Café. Cualquier duda, escribid aquí al grupo.", autor: "profesional", autorNombre: profesionalNombre, mio: true, hora: "10:00", fecha: "2026-07-27", leido: true },
+    ],
+    noLeidos: 0,
   };
 
   if (especialidad === "Psicología") {
@@ -113,6 +128,7 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
         ],
       },
       equipo,
+      dogcafe,
     ];
   }
 
@@ -135,6 +151,7 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
         ],
       },
       equipo,
+      dogcafe,
     ];
   }
   return [
@@ -154,15 +171,16 @@ function chatsSeed(especialidad: Especialidad, profesionalNombre: string): ChatP
       ],
     },
     equipo,
+    dogcafe,
   ];
 }
 
 function mapApiToProf(c: ApiChat): ChatProf {
-  const kind: ProfChatKind = c.kind ?? (c.ambito === "equipo" ? "equipo" : "cliente");
+  const kind: ProfChatKind = c.kind ?? (c.ambito === "equipo" ? "equipo" : c.ambito === "dogcafe" ? "dogcafe" : "cliente");
   return {
     id: c.id,
     familiaId: String(c.familiaUserId ?? ""),
-    familiaNombre: c.familiaNombre || "Familia",
+    familiaNombre: c.kind === "dogcafe" || c.ambito === "dogcafe" ? (c.nombre || "Dog Café") : (c.familiaNombre || "Familia"),
     tutor: c.tutor || "",
     direccion: c.direccion || "",
     ambito: c.ambito,
@@ -232,7 +250,7 @@ function preview(chat: ChatProf) {
 
 function isMine(msg: Mensaje, kind: ProfChatKind) {
   if (typeof msg.mio === "boolean") return msg.mio;
-  if (kind === "equipo") return false;
+  if (kind === "equipo" || kind === "dogcafe") return false;
   return msg.autor === "profesional";
 }
 
@@ -533,11 +551,13 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
 
   const iconoChat = (chat: ChatProf) => {
     if (chat.kind === "equipo") return <Stethoscope size={18} style={{ color: brand.azulNoche }} />;
+    if (chat.kind === "dogcafe") return <Users size={18} style={{ color: brand.ciruela }} />;
     return <Users size={18} style={{ color: brand.carbon }} />;
   };
 
   const fondoIcono = (chat: ChatProf) => {
     if (chat.kind === "equipo") return brand.azulNocheSoft;
+    if (chat.kind === "dogcafe") return brand.ciruelaSoft;
     return brand.mostazaSoft;
   };
 
@@ -551,6 +571,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
               {profesionalNombre} · {especialidad}
             </p>
           </div>
+          {tab !== "dogcafe" ? (
           <button
             type="button"
             onClick={() => setNuevoOpen(true)}
@@ -559,6 +580,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
           >
             <Plus size={16} /> Nuevo chat
           </button>
+          ) : null}
         </div>
 
         <div
@@ -567,6 +589,7 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
         >
           {([
             { id: "cliente" as const, label: "Con familias" },
+            { id: "dogcafe" as const, label: "Dog Café" },
             { id: "equipo" as const, label: "Equipo" },
           ]).map(t => (
             <button
@@ -603,7 +626,9 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
               <p className="text-sm" style={{ color: brand.carbonMuted }}>
                 {tab === "equipo"
                   ? "Aún no hay chat de equipo. Ábrelo eligiendo una familia."
-                  : "Aún no hay chats con familias. Crea el primero."}
+                  : tab === "dogcafe"
+                    ? "Aún no hay chats de grupo Dog Café. Aparecen cuando hay familias asignadas a un grupo."
+                    : "Aún no hay chats con familias. Crea el primero."}
               </p>
             </div>
           ) : (
@@ -629,7 +654,9 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
                   <p className="text-xs mt-0.5 truncate" style={{ color: brand.carbonMuted }}>
                     {chat.kind === "equipo"
                       ? (chat.participantes?.join(" / ") || "Las tres profesionales del caso")
-                      : chat.tutor}
+                      : chat.kind === "dogcafe"
+                        ? (chat.participantes?.join(" · ") || "Familias del grupo")
+                        : chat.tutor}
                   </p>
                   <p className="text-xs mt-1 truncate" style={{ color: chat.noLeidos ? brand.carbon : brand.carbonMuted, fontWeight: chat.noLeidos ? 500 : 400 }}>
                     {preview(chat)}
@@ -780,7 +807,9 @@ export function ProfChatPage({ especialidad, profesionalNombre, focus, onUnreadC
           <p className="text-xs truncate flex items-center gap-1" style={{ color: brand.carbonMuted }}>
             {chatActivo.kind === "equipo"
               ? <>{(chatActivo.participantes?.join(" / ") || "Equipo del caso")}<br />La familia no ve este hilo</>
-              : <><MapPin size={11} /> {chatActivo.direccion}</>}
+              : chatActivo.kind === "dogcafe"
+                ? <>{(chatActivo.participantes?.join(" · ") || "Familias del grupo")}<br />Un solo envío para todo el grupo</>
+                : <><MapPin size={11} /> {chatActivo.direccion}</>}
           </p>
         </div>
       </div>

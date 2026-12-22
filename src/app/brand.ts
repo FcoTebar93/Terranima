@@ -75,3 +75,27 @@ export function roleFromTipo(tipo: TipoUsuario): UserRole {
 export function isProfesionalTipo(tipo: TipoUsuario): boolean {
   return tipo === TIPO_PROFESIONAL;
 }
+
+export const fasesPlan = [
+  { id: "evaluacion_integrativa", label: "Evaluación integrativa" },
+  { id: "planteamiento", label: "Planteamiento" },
+  { id: "abordaje", label: "Abordaje" },
+  { id: "consolidacion", label: "Consolidación" },
+] as const;
+
+export type FasePlanId = (typeof fasesPlan)[number]["id"];
+
+export function fasePlanLabel(id: string | undefined) {
+  return fasesPlan.find(f => f.id === id)?.label ?? "Evaluación integrativa";
+}
+
+export function fasePlanSiguiente(id: string | undefined) {
+  const idx = fasesPlan.findIndex(f => f.id === id);
+  if (idx < 0 || idx >= fasesPlan.length - 1) return null;
+  return fasesPlan[idx + 1];
+}
+
+export function fasePlanIndice(id: string | undefined) {
+  const idx = fasesPlan.findIndex(f => f.id === id);
+  return idx < 0 ? 0 : idx;
+}

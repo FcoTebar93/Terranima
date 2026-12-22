@@ -20,6 +20,49 @@ final class Terranima_Animales
     public const META_PESO = 'peso';
     public const META_NOTAS_PROF = 'notas_profesional';
     public const META_NOTAS_TUTOR = 'notas_tutor';
+    public const META_FASE = 'fase';
+    public const META_FASE_INICIO = 'fase_inicio';
+    public const META_DIARIO = 'diario_url';
+
+    /**
+     * Fases del Plan de Acompañamiento, en orden.
+     *
+     * @return array<string, string>
+     */
+    public static function fases()
+    {
+        return array(
+            'evaluacion_integrativa' => __('Evaluación integrativa', 'terranima-profile'),
+            'planteamiento'          => __('Planteamiento', 'terranima-profile'),
+            'abordaje'               => __('Abordaje', 'terranima-profile'),
+            'consolidacion'          => __('Consolidación', 'terranima-profile'),
+        );
+    }
+
+    /**
+     * @param string $fase
+     * @return string
+     */
+    public static function normalize_fase($fase)
+    {
+        $fase = sanitize_key((string) $fase);
+        $fases = self::fases();
+        return isset($fases[$fase]) ? $fase : 'evaluacion_integrativa';
+    }
+
+    /**
+     * @param string $fase
+     * @return string
+     */
+    public static function fase_siguiente($fase)
+    {
+        $keys = array_keys(self::fases());
+        $idx = array_search(self::normalize_fase($fase), $keys, true);
+        if ($idx === false || $idx >= count($keys) - 1) {
+            return '';
+        }
+        return $keys[$idx + 1];
+    }
 
     /**
      * @param int $post_id
@@ -39,6 +82,15 @@ final class Terranima_Animales
         }
 
         $thumb = get_the_post_thumbnail_url($post_id, 'medium');
+        $fase = self::normalize_fase((string) get_post_meta($post_id, self::META_FASE, true));
+        $fase_inicio = (string) get_post_meta($post_id, self::META_FASE_INICIO, true);
+        if ($fase_inicio === '') {
+            $fase_inicio = substr((string) $post->post_date, 0, 10);
+        }
+        $siguiente = self::fase_siguiente($fase);
+        $fases = self::fases();
+        $indice = array_search($fase, array_keys($fases), true);
+        $indice = $indice === false ? 0 : (int) $indice;
 
         return array(
             'id'               => (string) $post_id,
@@ -54,6 +106,14 @@ final class Terranima_Animales
             'notasTutor'       => (string) get_post_meta($post_id, self::META_NOTAS_TUTOR, true),
             'foto'             => $thumb ? $thumb : null,
             'familiaUserId'    => (int) get_post_meta($post_id, self::META_FAMILIA, true),
+            'fase'             => $fase,
+            'faseLabel'        => $fases[$fase],
+            'faseInicio'       => $fase_inicio,
+            'faseSiguiente'    => $siguiente,
+            'faseSiguienteLabel' => $siguiente !== '' ? $fases[$siguiente] : '',
+            'faseIndice'       => $indice,
+            'faseTotal'        => count($fases),
+            'diarioUrl'        => (string) get_post_meta($post_id, self::META_DIARIO, true),
         );
     }
 
@@ -170,6 +230,10 @@ final class Terranima_Animales
 
         update_post_meta($post_id, self::META_FAMILIA, $familia_id);
         self::write_fields($post_id, $data, false);
+        if ((string) get_post_meta($post_id, self::META_FASE, true) === '') {
+            update_post_meta($post_id, self::META_FASE, 'evaluacion_integrativa');
+            update_post_meta($post_id, self::META_FASE_INICIO, current_time('Y-m-d'));
+        }
 
         return (int) $post_id;
     }
@@ -283,6 +347,37 @@ final class Terranima_Animales
                 $value = self::normalize_especie((string) $data[$key]);
             }
             update_post_meta($post_id, $meta, $value);
+        }
+
+        if ($include_tutor_notes) {
+            return;
+        }
+
+        if (array_key_exists('fase', $data)) {
+            $nueva = self::normalize_fase((string) $data['fase']);
+            $actual = self::normalize_fase((string) get_post_meta($post_id, self::META_FASE, true));
+            update_post_meta($post_id, self::META_FASE, $nueva);
+            if ($nueva !== $actual || (string) get_post_meta($post_id, self::META_FASE_INICIO, true) === '') {
+                $inicio = isset($data['faseInicio']) ? sanitize_text_field((string) $data['faseInicio']) : '';
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio)) {
+                    $inicio = current_time('Y-m-d');
+                }
+                update_post_meta($post_id, self::META_FASE_INICIO, $inicio);
+            }
+        } elseif (array_key_exists('faseInicio', $data)) {
+            $inicio = sanitize_text_field((string) $data['faseInicio']);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio)) {
+                update_post_meta($post_id, self::META_FASE_INICIO, $inicio);
+            }
+        }
+
+        if (array_key_exists('diarioUrl', $data) || array_key_exists('diario_url', $data)) {
+            $url = isset($data['diarioUrl']) ? (string) $data['diarioUrl'] : (string) $data['diario_url'];
+            $url = esc_url_raw(trim($url));
+            if ($url !== '' && !preg_match('#^https?://#i', $url)) {
+                $url = '';
+            }
+            update_post_meta($post_id, self::META_DIARIO, $url);
         }
     }
 
